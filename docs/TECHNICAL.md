@@ -103,8 +103,9 @@ the lock's plates (about 55 ms after the opening) are the lock's start, where R 
 the tracker exists then leaves no wrong start behind; an A/D/R before those readings leaves the start to the tracker's
 first holes). The tracker starts at the first two settled readings in a row that agree once the solver is ready: for a
 lock prepared before, within about 50 ms. Up to 2.1.0 the hint waited 2 s, for a game that was thought to ignore presses
-that long. Auto-pick still waits: its first key comes no earlier than 2000 ms after the minigame opened (`AutoStartMs`),
-however it was started, since the early input was measured on one fast PC.
+that long. Auto-pick still waits: its first key comes no earlier than 2000 ms and 30 frames after the minigame opened
+(`AutoStartMs`, `AutoStartFrames`; a loading freeze stops the frames, not the clock), however it was started, since the
+early input was measured on one fast PC. The hint does not wait for frames.
 
 ## Presses
 
@@ -227,8 +228,8 @@ The player reads the autosolver as "auto-pick"; the code and the log keep "autos
   to park it on plate 0 (S does not wrap); a known highlight replaces that. A strained move may break the pick, which
   resets the lock and the cursor: strains and a return to the lock's start (its first readings) forget the cursor. R
   sends the lock back to the start.
-- The autosolver presses the hint's current key, the first one no earlier than 2000 ms after the minigame opened. After
-  a W/S it waits 60 ms; after an A/D, until the plates confirm it.
+- The autosolver presses the hint's current key, the first one no earlier than 2000 ms and 30 frames after the minigame
+  opened. After a W/S it waits 60 ms; after an A/D, until the plates confirm it.
   It stops when the lock opens, on any press of the player, when the minigame closes, when an A/D does not show within
   2.5 s, and after 3 replans in a row.
 - While it runs the counter's place shows the seconds it still needs (the "Countdown" row): each A/D counts 400 ms and
@@ -251,11 +252,12 @@ visible plates do not fit, no lock).
 `Display` decides in this order: the note (F3/F4/stops; shown with the hint hidden too, and outside a minigame), the
 session's message, the hint (or the tracker's "no safe path" / "can't read"; nothing once the lock is open), "waiting
 for the lock", "Thinking…" (these two not in the first 300 ms of a minigame), nothing. F4 off hides all but the note.
-Its `Sig` is a string that changes exactly when the picture has to: session, settings version, icon set, whether the
-autosolver runs, the tracker's plan, index, history length, pressed and misses. The glue asks `DisplaySig` every frame
-(no copies) and `Display` only when it changed, so the model, which copies the tracker's keys and history, is built once
-per change. `TakeKey` gives the autosolver the tracker's `Summary()` and `CurrentKey()` every frame, no copies either.
-Every time the controller reads is the caller's `LPH::NowMs()`, so the tests keep their own clock.
+Its `Sig` is a string that changes exactly when the picture has to: session, settings version, icon set, whether
+auto-pick's counter shows (and, before its first key, the whole seconds it still waits), the tracker's plan, index,
+history length, pressed and misses. The glue asks `DisplaySig` every frame (no copies) and `Display` only when it
+changed, so the model, which copies the tracker's keys and history, is built once per change. `TakeKey` gives the
+autosolver the tracker's `Summary()` and `CurrentKey()` every frame, no copies either. Every time the controller reads
+is the caller's `LPH::NowMs()`, so the tests keep their own clock.
 
 ## Settings, language, icons
 

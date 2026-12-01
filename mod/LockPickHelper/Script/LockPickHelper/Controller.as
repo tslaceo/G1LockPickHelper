@@ -17,8 +17,9 @@
 //
 // Auto-pick: the session's autosolver is armed at the start by the auto-pick setting or by F3 shortly before (and by F3
 // or a double reset before the tracker exists); it runs once there is a tracker, and its first key comes no earlier than
-// LPH::AutoStartMs after the minigame opened, however it started (a slower PC may not take keys that early). Every frame
-// TakeKey asks it for a key; the glue sends that key to the game with Broadcast, and its handler, which sees the press
+// LPH::AutoStartMs and LPH::AutoStartFrames frames after the minigame opened, however it started (a slower PC may not take
+// keys that early, and a loading freeze stops the frames, not the clock); while it is on the hint shows its counter.
+// Every frame TakeKey asks it for a key; the glue sends that key to the game with Broadcast, and its handler, which sees the press
 // during that call, reports it with OwnKey (the tracker takes it; the autosolver goes on). Any press of the player
 // (PlayerKey) stops it. It stops by itself when the lock is open, when there is no hint, when an A/D does not show in
 // time, after too many replans, and when its own key did not reach the handler (OwnKeyMissed); all but the open lock show
@@ -28,8 +29,8 @@
 // a minigame), the session's message, the hint (or the tracker's NoSafePath / BadState; nothing once the lock is open),
 // "auto-pick waits for the lock" (only once the lock is known; outside a minigame while F3 arms the next one), Thinking
 // (new in 2.0: the solver still prepares), nothing; in a minigame those two wait LPH::ThinkingDelayMs from its opening. F4
-// off hides all but the note. While the autosolver runs, the hint's counter says so ("Auto-picking... N s" with the
-// timer), whatever the counter setting.
+// off hides all but the note. While the autosolver is on with a hint (running, or armed for its first frames), the
+// hint's counter says so ("Auto-picking... N s" with the timer, counting down its wait too), whatever the counter setting.
 //
 // The glue, every frame of an open minigame: Tick (with the plates read when WantsReading), then TakeKey (and its
 // Broadcast), then DisplaySig - and Display only when that changed. Opened/LockFound/NoLock/Closed, Solve (F3), ToggleHint
@@ -148,6 +149,7 @@ class ULPH_Controller : UObject
 	private ELPH_Phase Phase = ELPH_Phase::Off;
 	private int Session = 0; // grows with every Opened
 	private int64 OpenedMs = 0;
+	private int Frames = 0; // Ticks since Opened: auto-pick's first key waits for LPH::AutoStartFrames of them
 	private FName LockName;
 	private int Removed = 0; // the connections the skill removed
 	private int Plates = 0; // the lock's plates in the database
@@ -298,12 +300,13 @@ class ULPH_Controller : UObject
 		return Now - LastReadMs >= LPH::PollMs;
 	}
 
-	// Every frame of an open minigame: lets the solver work while it prepares, and takes the reading of the plates when
-	// there is one.
+	// Every frame of an open minigame: counts the frame, lets the solver work while it prepares, and takes the reading of
+	// the plates when there is one.
 	void Tick(int64 Now, bool bHasReading, const FLPH_Reading& Reading)
 	{
 		if (Phase == ELPH_Phase::Off)
 			return;
+		Frames++;
 		if (Phase == ELPH_Phase::Prepare)
 		{
 			PrepareTicks++;
@@ -369,9 +372,13 @@ class ULPH_Controller : UObject
 	// calls OwnKeyMissed. The key counts as sent from here on. False: nothing to press now; never outside a minigame, so
 	// a closed minigame gets no key. A stop of its own (the lock open, a timeout, ...) happens here. The autosolver gets
 	// the tracker's Summary and CurrentKey: no copy of its keys and history every frame (finding 4 of the review of 2.1.0).
+	// Nothing in the first LPH::AutoStartFrames frames of the minigame (the time, AutoStartMs, is the autosolver's own
+	// hold): an armed one stays armed till then, and the hint shows its counter all the same (AutoShown).
 	bool TakeKey(int64 Now, ELPH_Key& OutKey)
 	{
 		if (Phase == ELPH_Phase::Off || Auto.GetState() == ELPH_AutoState::Off)
+			return false;
+		if (Frames < LPH::AutoStartFrames)
 			return false;
 		bool bHasView = Tracker != nullptr;
 		FLPH_TrackerSummary Mark;
@@ -824,32 +831,32 @@ class ULPH_Controller : UObject
 		return ELPH_DisplayKind::Hidden;
 	}
 
-	// The hint's Sig: the session, the settings' version, the icon set, whether the autosolver runs and the tracker's
+	// The hint's Sig: the session, the settings' version, the icon set, whether auto-pick's counter shows and the tracker's
 	// numbers. The auto-pick counter follows from these too: its text from the version, its seconds from the keys left
 	// (the keys change only with Plan) and, before its first key, from the whole seconds its hold has left (so that the
 	// counter goes down once a second while it waits).
 	private FString HintSigOf(const FLPH_TrackerSummary& Mark, int64 Now) const
 	{
-		int Running = 0;
+		int AutoOn = 0;
 		int Held = 0;
-		if (Auto.GetState() == ELPH_AutoState::Running)
+		if (AutoShown())
 		{
-			Running = 1;
+			AutoOn = 1;
 			if (Values.bTimer)
 				Held = Math::IntegerDivisionTrunc(Auto.HeldLeftMs(Now) + 999, 1000);
 		}
-		FString Sig = f"hint|{Session}|{Version}|{Icons}|{Running}|{Held}|";
+		FString Sig = f"hint|{Session}|{Version}|{Icons}|{AutoOn}|{Held}|";
 		Sig += f"{Mark.Plan}|{Mark.Index}|{Mark.HistoryNum}|{Mark.Pressed}|{Mark.Misses}";
 		return Sig;
 	}
 
-	// The hint's model for this Sig, from the tracker's View. While the autosolver runs its text takes the counter's place
+	// The hint's model for this Sig, from the tracker's View. While the autosolver is on its text takes the counter's place
 	// and shows whatever the counter setting (render of 1.x).
 	private void BuildHint(FString Sig, int64 Now)
 	{
 		FLPH_TrackerView Seen = Tracker.View();
 		HintModel = ModelOf(Seen);
-		if (Auto.GetState() == ELPH_AutoState::Running)
+		if (AutoShown())
 		{
 			HintModel.Counter = SolvingText(Seen, Now);
 			HintModel.bCounterAlways = true;
@@ -922,6 +929,7 @@ class ULPH_Controller : UObject
 		LoggedHoles.Reset();
 		LastReadMs = LPH::NeverMs;
 		PrepareTicks = 0;
+		Frames = 0;
 		bOwnSent = false;
 		bResetHalf = false;
 		ResetAtMs = 0;
@@ -983,6 +991,13 @@ class ULPH_Controller : UObject
 	private bool Tracing() const
 	{
 		return ModLog != nullptr && ModLog.bDebug;
+	}
+
+	// Whether the hint shows auto-pick's counter: it runs, or it is armed and waits for its first frames (TakeKey) with
+	// the hint already there.
+	private bool AutoShown() const
+	{
+		return Auto.GetState() == ELPH_AutoState::Running || (Auto.GetState() == ELPH_AutoState::Armed && Tracker != nullptr);
 	}
 
 	// Whether the session reads the plates: from the moment the lock is known until it has a hint or gives up.
