@@ -6,7 +6,8 @@ you, using only moves that cannot strain the pick.
 
 - **Hint.** The current key and the next ones on a tape (or the whole sequence in lines), next to the lock. It
   follows your presses, keyboard or gamepad, and replans when the lock does not do what was expected. It appears
-  about 2 seconds after the minigame opens (the game ignores presses at first).
+  right after the minigame opens; a big lock the first time can show "Thinking…" for a moment while the mod works it
+  out.
 - **Auto-pick.** F3 in the minigame picks the lock with the moves the hint shows - only moves that cannot strain
   the pick. F3 right after using a chest (while the hero sits down) auto-picks the minigame that opens next.
   While it picks, the hint counts down the seconds it still needs. Any key you press yourself takes over.

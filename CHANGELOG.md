@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.1.1
+
+- The hint appears as soon as the mod has read the lock, not 2 seconds after the minigame opens. The game takes keys
+  almost at once, so the hint is now there when you start. A big lock the first time can show "Thinking…" for a
+  moment. Auto-pick still makes its first move 2 seconds after the minigame opens.
+- Fixed: if you moved a plate before the hint appeared, a reset (R) or a broken pick afterwards made the hint plan from
+  a position the lock was not in, until the plates or your next move put it right.
+- The detailed log (`Debug=True` or `-LPHDebug`) is now added to as you play instead of being written anew every time.
+- The release archive is only made after the lock database has been checked against the game's own lock scripts.
+
 ## 2.1.0
 
 - The mod speaks the game's language: English, Russian, German or Polish, whichever the game's interface is in; any
