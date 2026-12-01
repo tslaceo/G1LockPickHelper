@@ -99,7 +99,7 @@ class ULPH_Tracker : UObject
 
 	int PlateCount = 0;
 	int GraceWindowMs = 1200; // how long a press may stay invisible before the game is believed
-	TArray<int> StartHoles; // the holes the lock returns to when the pick breaks or on R (the lock's first reading)
+	TArray<int> StartHoles; // the holes the lock returns to when the pick breaks or on R (the lock's first readings)
 	TArray<int> Expected; // the holes expected after every press so far
 	TArray<int> Seen; // the last holes confirmed by the game
 	TArray<ELPH_Key> Since; // the presses after Seen was confirmed
@@ -117,7 +117,7 @@ class ULPH_Tracker : UObject
 	int Plan = 0;
 
 	// Starts following a lock: Prepared is the lock's ready solver; Start the holes the lock goes back to on R and when the
-	// pick breaks (its first reading, taken before any press could move a plate); Holes the settled holes the tracker
+	// pick breaks (its first readings, taken before any press could move a plate); Holes the settled holes the tracker
 	// starts at (not Start when the player moved a plate before the tracker existed); bCursorKnown false when W/S may have
 	// been pressed before (the cursor is then not trusted); GraceMs how long a press may stay invisible (LPH::GraceMs).
 	// Calling it again starts afresh (Plan keeps growing).

@@ -86,7 +86,9 @@ middle, where an open lock rests). Any other value means the plate is moving (th
 second), and the reading is not settled. A lock with fewer than 7 plates does not hide the others: they stand about
 100,000 units away from the lock, still "visible". So `LPH::ReadingOf` (`Plates.as`, a pure function over `FLPH_Piece`s) counts a plate
 as shown when it is not hidden and stands within 200 units, on every axis, of plate 0; the controller compares that
-count with the database's plate count and shows "Can't read the lock" when they differ (a lock changed by another mod).
+count with the database's plate count and shows "Can't read the lock" when they differ (a lock changed by another mod),
+not before 2000 ms after the minigame opened: the game sets its pool of plates up for each lock, and how soon that is
+done was measured on one 7-plate chest only.
 The plates are read once per 50 ms, and only while the controller wants it.
 
 **The cursor.** The selected plate's material has the vector parameter `HighlightColor`: (0.65, 0.70, 1.0) on the selected
@@ -96,13 +98,13 @@ when the tracker does not know it and no press waits for the game.
 
 **Readiness.** The minigame takes W/S/A/D from about 0.1 s after it opens (measured on Build106; 0.55 s on the first
 minigame after loading a save), and the plates are settled a few milliseconds after it opens. The session reads the
-plates from the moment the lock is known, also while the solver prepares: the first settled reading that shows the lock's
-plates is the lock's start, where R and a broken pick take it (a move before the tracker exists then leaves no wrong
-start behind; an A/D/R before that reading leaves the start to the tracker's first holes). The tracker starts at the first
-two settled readings in a row that agree once the solver is ready: for a lock prepared before, within about 50 ms. Up to
-2.1.0 the hint waited 2 s, for a game that was thought to ignore presses that long. Auto-pick still waits: its first key
-comes no earlier than 2000 ms after the minigame opened (`AutoStartMs`), however it was started, since the early input
-was measured on one fast PC.
+plates from the moment the lock is known, also while the solver prepares: the first two equal settled readings that show
+the lock's plates (about 55 ms after the opening) are the lock's start, where R and a broken pick take it (a move before
+the tracker exists then leaves no wrong start behind; an A/D/R before those readings leaves the start to the tracker's
+first holes). The tracker starts at the first two settled readings in a row that agree once the solver is ready: for a
+lock prepared before, within about 50 ms. Up to 2.1.0 the hint waited 2 s, for a game that was thought to ignore presses
+that long. Auto-pick still waits: its first key comes no earlier than 2000 ms after the minigame opened (`AutoStartMs`),
+however it was started, since the early input was measured on one fast PC.
 
 ## Presses
 
@@ -223,7 +225,7 @@ The player reads the autosolver as "auto-pick"; the code and the log keep "autos
   a move that does not show within 1200 ms or a reading that disagrees makes it take the game's holes, infer the cursor
   from the plate that moved, and replan. When the cursor cannot be inferred the new hint starts with up to n-1 S presses
   to park it on plate 0 (S does not wrap); a known highlight replaces that. A strained move may break the pick, which
-  resets the lock and the cursor: strains and a return to the lock's start (its first reading) forget the cursor. R
+  resets the lock and the cursor: strains and a return to the lock's start (its first readings) forget the cursor. R
   sends the lock back to the start.
 - The autosolver presses the hint's current key, the first one no earlier than 2000 ms after the minigame opened. After
   a W/S it waits 60 ms; after an A/D, until the plates confirm it.

@@ -10,7 +10,8 @@
 // when two settled readings in a row agree) -> Track (the tracker follows the presses and the readings). Idle: no hint for
 // this minigame - its lock is not in the database, the visible plates do not fit it, or it has no lock (a chest or door
 // that is not locked); the session then shows its message, or nothing, until it closes. The plates are read from Prepare
-// on: the first settled reading that shows the lock's plates is the lock's start, where R and a broken pick take it back.
+// on: the first two equal settled readings that show the lock's plates are the lock's start, where R and a broken pick
+// take it back.
 // Since 2.1.1 the hint does not wait for the game: in game the minigame takes keys from about 100 ms on, and a lock
 // prepared before is read by then.
 //
@@ -152,9 +153,9 @@ class ULPH_Controller : UObject
 	private int Plates = 0; // the lock's plates in the database
 	private FString SessionMessage; // shown until the session ends (empty: none)
 	private bool bEarlyNav = false; // W/S came before the tracker: the cursor is not known (1.x early_nav)
-	private bool bHasStart = false; // StartHoles is the lock's start: its first settled reading that showed its plates
+	private bool bHasStart = false; // StartHoles is the lock's start: its first two equal settled readings that showed its plates
 	private TArray<int> StartHoles;
-	private bool bStartLost = false; // an A/D/R came before that reading: the start is the tracker's first holes
+	private bool bStartLost = false; // an A/D/R came before them: the start is the tracker's first holes
 	private bool bHasLast = false; // the previous reading was settled: LastHoles, LastVisible
 	private TArray<int> LastHoles;
 	private int LastVisible = 0;
@@ -468,7 +469,7 @@ class ULPH_Controller : UObject
 	}
 
 	// on_key of 1.x: the tracker takes the press. Before it exists W/S make the cursor unknown, and an A/D/R before the
-	// lock's first reading makes that reading no start (the plates may have moved).
+	// lock's start is read (KeepStart) leaves it without one (the plates may have moved).
 	private void OnKey(ELPH_Key Key, int64 Now)
 	{
 		FString Letter = LPH::KeyLetter(Key);
@@ -485,7 +486,7 @@ class ULPH_Controller : UObject
 		else if (!bHasStart && !bStartLost)
 		{
 			bStartLost = true;
-			LogDebug(f"key {Letter} before the lock's first reading: the start is the tracker's first holes");
+			LogDebug(f"key {Letter} before the lock's start was read: the start is the tracker's first holes");
 		}
 	}
 
@@ -665,27 +666,33 @@ class ULPH_Controller : UObject
 		return "none";
 	}
 
-	// A reading from the moment the lock is known (tick of 1.x). The first settled one that shows the lock's plates is its
-	// start (KeepStart). Then only two equal settled readings in a row count, and only once the solver is ready: in Ready
-	// such a pair starts the tracker (or ends the session's hint when the visible plates do not fit the lock); in Track it
-	// goes to the tracker.
+	// A reading from the moment the lock is known (tick of 1.x). Only two equal settled readings in a row count. The first
+	// such pair that shows the lock's plates is its start (KeepStart), even while the solver prepares. Once the solver is
+	// ready, a pair in Ready starts the tracker (or, from AutoStartMs on, ends the session's hint when the visible plates
+	// do not fit the lock); in Track it goes to the tracker.
 	private void TakeReading(const FLPH_Reading& Reading, int64 Now)
 	{
 		bool bFits = Reading.Visible == Plates && Reading.Holes.Num() == Plates;
-		if (Reading.bSettled && bFits)
-			KeepStart(Reading.Holes, Now);
 		bool bAgain = Reading.bSettled && bHasLast && Reading.Visible == LastVisible
 			&& LPH::SameHoles(Reading.Holes, LastHoles);
 		bHasLast = Reading.bSettled;
 		LastHoles = Reading.Holes;
 		LastVisible = Reading.Visible;
-		if (!bAgain || Phase == ELPH_Phase::Prepare)
+		if (!bAgain)
+			return;
+		if (bFits)
+			KeepStart(Reading.Holes, Now);
+		if (Phase == ELPH_Phase::Prepare)
 			return;
 
 		if (Phase == ELPH_Phase::Ready)
 		{
 			if (!bFits)
 			{
+				// Not before AutoStartMs, the verdict's time in 2.1.0 (the review of 2.1.1, M2): the game sets its pool of
+				// plates up for each lock, and the first frames of that were measured on one 7-plate chest only.
+				if (Now - OpenedMs < LPH::AutoStartMs)
+					return;
 				FString LockText = LockName.ToString();
 				LogLine(f"lock {LockText}: {Reading.Visible} visible plates, database has {Plates}");
 				SessionMessage = Texts.BadState;
@@ -710,11 +717,12 @@ class ULPH_Controller : UObject
 		Tracker.Observe(Reading.Holes, Reading.Cursor, Now);
 	}
 
-	// The lock's start (finding 1 of the review of 2.1.0): the first settled reading of the session that shows the lock's
-	// plates. In game it comes a few milliseconds after the minigame opens, before any press can move a plate (the minigame
-	// takes keys from about 100 ms on), and is kept from then on: R and a broken pick take the lock back there even when
-	// the player moved a plate before the tracker existed. An A/D/R before it (bStartLost) leaves the start to the
-	// tracker's first holes, as before 2.1.1.
+	// The lock's start (finding 1 of the review of 2.1.0): the first two equal settled readings of the session that show the
+	// lock's plates. In game they come about 55 ms after the minigame opens, before any press can move a plate (the
+	// minigame takes keys from about 100 ms on; the first reading alone, at a few ms, might still show the plates of the
+	// scene before), and are kept from then on: R and a broken pick take the lock back there even when the player moved a
+	// plate before the tracker existed. An A/D/R before them (bStartLost) leaves the start to the tracker's first holes,
+	// as before 2.1.1.
 	private void KeepStart(const TArray<int>& Holes, int64 Now)
 	{
 		if (bHasStart || bStartLost)
@@ -751,7 +759,7 @@ class ULPH_Controller : UObject
 			FString HolesLine = LPH::HolesText(Reading.Holes);
 			FString StartLine = LPH::HolesText(Origin);
 			if (!bHasStart)
-				StartLine += " (a move came before the first reading)";
+				StartLine += " (a move came before the start was read)";
 			FString CursorText = "0";
 			if (bEarlyNav)
 				CursorText = "unknown";
