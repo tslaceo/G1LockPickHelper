@@ -99,7 +99,7 @@ class ULPH_Tracker : UObject
 
 	int PlateCount = 0;
 	int GraceWindowMs = 1200; // how long a press may stay invisible before the game is believed
-	TArray<int> StartHoles; // the holes the lock returns to when the pick breaks or on R
+	TArray<int> StartHoles; // the holes the lock returns to when the pick breaks or on R (the lock's first reading)
 	TArray<int> Expected; // the holes expected after every press so far
 	TArray<int> Seen; // the last holes confirmed by the game
 	TArray<ELPH_Key> Since; // the presses after Seen was confirmed
@@ -116,17 +116,19 @@ class ULPH_Tracker : UObject
 	ELPH_Status Status = ELPH_Status::BadState;
 	int Plan = 0;
 
-	// Starts following a lock: Prepared is the lock's ready solver, Holes the settled holes when the minigame became
-	// playable, bCursorKnown false when W/S may have been pressed before (the cursor is then not trusted), GraceMs how
-	// long a press may stay invisible (LPH::GraceMs). Calling it again starts afresh (Plan keeps growing).
-	void Init(ULPH_Solver Prepared, const TArray<int>& Holes, bool bCursorKnown, int GraceMs)
+	// Starts following a lock: Prepared is the lock's ready solver; Start the holes the lock goes back to on R and when the
+	// pick breaks (its first reading, taken before any press could move a plate); Holes the settled holes the tracker
+	// starts at (not Start when the player moved a plate before the tracker existed); bCursorKnown false when W/S may have
+	// been pressed before (the cursor is then not trusted); GraceMs how long a press may stay invisible (LPH::GraceMs).
+	// Calling it again starts afresh (Plan keeps growing).
+	void Init(ULPH_Solver Prepared, const TArray<int>& Start, const TArray<int>& Holes, bool bCursorKnown, int GraceMs)
 	{
 		Solver = Prepared;
 		PlateCount = 0;
 		if (Prepared != nullptr)
 			PlateCount = Prepared.Plates();
 		GraceWindowMs = GraceMs;
-		StartHoles = Holes;
+		StartHoles = Start;
 		Expected = Holes;
 		Seen = Holes;
 		Since.Reset();
@@ -357,7 +359,8 @@ class ULPH_Tracker : UObject
 			}
 		}
 
-		// One move since the confirmed holes: the cursor was on a plate where A or D gives what the game shows.
+		// One move since the confirmed holes: the cursor was on a plate where A or D gives what the game shows. Not when the
+		// game shows the lock's start: the pick broke and the cursor went to plate 0, whatever one move would explain.
 		bool bFound = false;
 		int Low = 0;
 		int High = 0;

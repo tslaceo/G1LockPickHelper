@@ -1,6 +1,6 @@
 // Tracker.as: the 30 cases of tests/tracker_test.lua of 1.2.0 (cases 01 to 30, in the order of that file, with the cursor
 // 0-based and Observe given -1 as the highlight, as 1.x had no highlight), then the cases of the highlight that 2.0 added
-// (31 to 38) and of Summary (39).
+// (31 to 38) and of Summary (39); then 2.1.1's lock start apart from the tracker's first holes (40).
 
 // The fake minigame: applies presses the way the game does (W/S clamp, a strained move changes nothing).
 class ULPH_FakeGame : UObject
@@ -62,7 +62,7 @@ TArray<int> LPHTests_Holes5(int A, int B, int C, int D, int E)
 ULPH_Tracker LPHTests_NewTracker(UObject Outer, ULPH_Solver Solver, const TArray<int>& Holes, bool bCursorKnown)
 {
 	ULPH_Tracker Tracker = Cast<ULPH_Tracker>(NewObject(Outer, ULPH_Tracker::StaticClass()));
-	Tracker.Init(Solver, Holes, bCursorKnown, LPH::GraceMs);
+	Tracker.Init(Solver, Holes, Holes, bCursorKnown, LPH::GraceMs);
 	return Tracker;
 }
 
@@ -151,6 +151,7 @@ void LPHTests_Tracker(ULPH_TestRun T)
 	LPHTests_TrackerCases19(T, Free3);
 	LPHTests_TrackerCases25(T, Free3);
 	LPHTests_TrackerHighlight(T, Free3);
+	LPHTests_TrackerStart(T, Free3);
 }
 
 void LPHTests_TrackerCases01(ULPH_TestRun T, ULPH_Solver Digger, ULPH_Solver Free3)
@@ -369,7 +370,7 @@ void LPHTests_TrackerCases15(ULPH_TestRun T, ULPH_Solver Digger, ULPH_Solver Fre
 		}
 		while (Digger.Solve(RunStart, 0, Probe) != ELPH_SolveStatus::Ok);
 
-		Walker.Init(Digger, RunStart, true, LPH::GraceMs);
+		Walker.Init(Digger, RunStart, RunStart, true, LPH::GraceMs);
 		Game.Start(Digger, RunStart, 0);
 		int64 Now = 0;
 		int Presses = 0;
@@ -681,7 +682,7 @@ void LPHTests_TrackerHighlight(ULPH_TestRun T, ULPH_Solver Free3)
 	V = Tr.View();
 	T.True(V.Status == ELPH_Status::Solved, "solved before the second Init");
 	PlanBefore = V.Plan;
-	Tr.Init(Free3, Start, true, LPH::GraceMs);
+	Tr.Init(Free3, Start, Start, true, LPH::GraceMs);
 	V = Tr.View();
 	T.True(V.Status == ELPH_Status::Ok, "status after Init");
 	T.EqualStr(LPH::KeysText(V.Keys), "DWA", "keys after Init");
@@ -694,7 +695,7 @@ void LPHTests_TrackerHighlight(ULPH_TestRun T, ULPH_Solver Free3)
 	// 38
 	T.Begin("Tracker 38 a tracker without a solver says BadState");
 	ULPH_Tracker Bare = Cast<ULPH_Tracker>(NewObject(T, ULPH_Tracker::StaticClass()));
-	Bare.Init(nullptr, Start, true, LPH::GraceMs);
+	Bare.Init(nullptr, Start, Start, true, LPH::GraceMs);
 	V = Bare.View();
 	T.True(V.Status == ELPH_Status::BadState, "status");
 	Bare.Key(ELPH_Key::D, 0);
@@ -717,6 +718,38 @@ void LPHTests_TrackerHighlight(ULPH_TestRun T, ULPH_Solver Free3)
 	T.EqualStr(LPHTests_SummaryText(Tr.Summary()), LPHTests_ViewText(Tr.View()), "solved");
 	T.True(Tr.Summary().Status == ELPH_Status::Solved, "the summary says solved");
 	T.EqualStr(LPHTests_SummaryText(Bare.Summary()), LPHTests_ViewText(Bare.View()), "without a solver");
+}
+
+// New in 2.1.1 (finding 1 of the review of 2.1.0): Init is given the lock's start apart from the holes the tracker starts
+// at, which differ when the player moved a plate before the tracker existed.
+void LPHTests_TrackerStart(ULPH_TestRun T, ULPH_Solver Free3)
+{
+	TArray<int> Start = LPHTests_Holes3(3, 5, 4);
+	TArray<int> Moved = LPHTests_Holes3(4, 5, 4); // D on plate 0 before the tracker
+
+	// 40
+	T.Begin("Tracker 40 the lock's start apart from the holes it starts at: R and a broken pick go back to the start");
+	ULPH_Tracker Tr = Cast<ULPH_Tracker>(NewObject(T, ULPH_Tracker::StaticClass()));
+	Tr.Init(Free3, Start, Moved, true, LPH::GraceMs);
+	T.EqualStr(LPHTests_Hint(Tr), LPHTests_Plan(Free3, Moved, 0), "the hint from the holes it starts at");
+	Tr.Key(ELPH_Key::R, 0);
+	T.EqualStr(LPHTests_Hint(Tr), "SS" + LPHTests_Plan(Free3, Start, 0), "R: from the lock's start, the cursor parked");
+	int PlanBefore = Tr.View().Plan;
+	Tr.Observe(Start, -1, 400);
+	T.EqualInt(Tr.Pending(), 0, "the start confirms the R");
+	T.EqualInt(Tr.View().Plan, PlanBefore, "with no replan");
+	// The pick breaks on D of plate 1 and the plates go back to the start. D on plate 0 of the holes it started at would
+	// give the same holes, but they are the lock's start: the cursor is not known.
+	Tr.Init(Free3, Start, Moved, true, LPH::GraceMs);
+	Tr.Key(ELPH_Key::W, 0);
+	Tr.Key(ELPH_Key::D, 100);
+	Tr.Observe(Start, -1, 1500);
+	T.EqualStr(LPHTests_Hint(Tr), "SS" + LPHTests_Plan(Free3, Start, 0), "a broken pick: parked");
+	ULPH_Tracker Before = LPHTests_NewTracker(T, Free3, Moved, true); // the start taken from the holes, as before 2.1.1
+	Before.Key(ELPH_Key::W, 0);
+	Before.Key(ELPH_Key::D, 100);
+	Before.Observe(Start, -1, 1500);
+	T.EqualStr(LPHTests_Hint(Before), LPHTests_Plan(Free3, Start, 0), "(without the start it takes plate 0 for the cursor)");
 }
 
 FString LPHTests_StatusName(ELPH_Status Status)

@@ -551,14 +551,15 @@ void LPHTests_ControllerReady(ULPH_TestRun T, ULPH_LockDb Db, ULPH_Solver Three,
 	T.EqualStr(LPHTests_CtlKind(Rig.Shown), "hint", "two equal settled readings in a row");
 	T.EqualStr(LPHTests_CtlPlan(Rig.Shown), LPHTests_Plan(Three, Other, 0), "the plan from the holes read");
 
-	T.Begin("Controller 04 the plates are read once per PollMs, and only once the lock is prepared");
+	T.Begin("Controller 04 the plates are read once per PollMs from the moment the lock is known");
 	Rig = LPHTests_CtlRig(T, Db, LPHTests_CtlLines());
 	Rig.OpenBare();
 	Rig.Run(300);
 	T.EqualInt(Rig.Reads, 0, "no reading before the lock is known");
 	Rig.Game.Begin(Three, Start, Rig.Now);
 	Rig.Ctl.LockFound(n"LPHTest_Three", 0.0, Rig.Now);
-	T.True(!Rig.Ctl.WantsReading(Rig.Now), "no reading while the solver prepares");
+	T.True(Rig.Ctl.Solver != nullptr && !Rig.Ctl.Solver.IsReady(), "(the solver prepares)");
+	T.True(Rig.Ctl.WantsReading(Rig.Now), "a reading while the solver prepares (the first one is the lock's start)");
 	Rig.Run(LPH::ReadyDelayMs);
 	int Before = Rig.Reads;
 	Rig.Run(500);

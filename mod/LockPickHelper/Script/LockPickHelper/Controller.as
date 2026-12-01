@@ -10,7 +10,8 @@
 // presses only after ReadyDelayMs since it opened and ReadyFrames frames, and the plates count only when two settled
 // readings in a row agree) -> Track (the tracker follows the presses and the readings). Idle: no hint for this minigame -
 // its lock is not in the database, the visible plates do not fit it, or it has no lock (a chest or door that is not
-// locked); the session then shows its message, or nothing, until it closes.
+// locked); the session then shows its message, or nothing, until it closes. The plates are read from Prepare on: the
+// first settled reading that shows the lock's plates is the lock's start, where R and a broken pick take it back.
 //
 // Auto-pick: the session's autosolver is armed at the start by the auto-pick setting or by F3 shortly before (and by F3
 // or a double reset before the tracker exists); it runs once there is a tracker. Every frame TakeKey asks it for a key;
@@ -148,6 +149,9 @@ class ULPH_Controller : UObject
 	private int Plates = 0; // the lock's plates in the database
 	private FString SessionMessage; // shown until the session ends (empty: none)
 	private bool bEarlyNav = false; // W/S came before the tracker: the cursor is not known (1.x early_nav)
+	private bool bHasStart = false; // StartHoles is the lock's start: its first settled reading that showed its plates
+	private TArray<int> StartHoles;
+	private bool bStartLost = false; // an A/D/R came before that reading: the start is the tracker's first holes
 	private bool bHasLast = false; // the previous reading was settled: LastHoles, LastVisible
 	private TArray<int> LastHoles;
 	private int LastVisible = 0;
@@ -279,11 +283,11 @@ class ULPH_Controller : UObject
 			ModLog.Flush();
 	}
 
-	// Whether the glue should read the plates for this frame's Tick: once per PollMs, from the solver being ready until
-	// the session has a hint or gives up (Ready and Track).
+	// Whether the glue should read the plates for this frame's Tick: once per PollMs, from the moment the lock is known (its
+	// first reading is its start, also while the solver prepares) until the session has a hint or gives up.
 	bool WantsReading(int64 Now) const
 	{
-		if (Phase != ELPH_Phase::Ready && Phase != ELPH_Phase::Track)
+		if (!ReadsPlates())
 			return false;
 		return Now - LastReadMs >= LPH::PollMs;
 	}
@@ -298,13 +302,14 @@ class ULPH_Controller : UObject
 		if (Phase == ELPH_Phase::Prepare)
 		{
 			PrepareTicks++;
-			if (!Solver.Step(BudgetMs))
-				return;
-			CacheAdd(LockName, Removed, Solver);
-			Phase = ELPH_Phase::Ready;
-			LogDebug(f"solver ready after {Now - OpenedMs} ms, {PrepareTicks} frames");
+			if (Solver.Step(BudgetMs))
+			{
+				CacheAdd(LockName, Removed, Solver);
+				Phase = ELPH_Phase::Ready;
+				LogDebug(f"solver ready after {Now - OpenedMs} ms, {PrepareTicks} frames");
+			}
 		}
-		if (bHasReading && (Phase == ELPH_Phase::Ready || Phase == ELPH_Phase::Track))
+		if (bHasReading && ReadsPlates())
 		{
 			LastReadMs = Now;
 			TakeReading(Reading, Now);
@@ -454,7 +459,8 @@ class ULPH_Controller : UObject
 		return bEnabled;
 	}
 
-	// on_key of 1.x: the tracker takes the press; before it exists only W/S matter - the cursor is then not known.
+	// on_key of 1.x: the tracker takes the press. Before it exists W/S make the cursor unknown, and an A/D/R before the
+	// lock's first reading makes that reading no start (the plates may have moved).
 	private void OnKey(ELPH_Key Key, int64 Now)
 	{
 		FString Letter = LPH::KeyLetter(Key);
@@ -467,6 +473,11 @@ class ULPH_Controller : UObject
 		{
 			bEarlyNav = true;
 			LogDebug(f"key {Letter} before tracking: the cursor is not known");
+		}
+		else if (!bHasStart && !bStartLost)
+		{
+			bStartLost = true;
+			LogDebug(f"key {Letter} before the lock's first reading: the start is the tracker's first holes");
 		}
 	}
 
@@ -646,20 +657,23 @@ class ULPH_Controller : UObject
 		return "none";
 	}
 
-	// A reading once the solver is ready (tick of 1.x): only two equal settled readings in a row count. In Ready such a
-	// pair starts the tracker once the minigame takes presses (or ends the session's hint when the visible plates do not
-	// fit the lock); in Track it goes to the tracker.
+	// A reading from the moment the lock is known (tick of 1.x). The first settled one that shows the lock's plates is its
+	// start (KeepStart). Then only two equal settled readings in a row count, and only once the solver is ready: in Ready
+	// such a pair starts the tracker once the minigame takes presses (or ends the session's hint when the visible plates
+	// do not fit the lock); in Track it goes to the tracker.
 	private void TakeReading(const FLPH_Reading& Reading, int64 Now)
 	{
+		bool bFits = Reading.Visible == Plates && Reading.Holes.Num() == Plates;
+		if (Reading.bSettled && bFits)
+			KeepStart(Reading.Holes, Now);
 		bool bAgain = Reading.bSettled && bHasLast && Reading.Visible == LastVisible
 			&& LPH::SameHoles(Reading.Holes, LastHoles);
 		bHasLast = Reading.bSettled;
 		LastHoles = Reading.Holes;
 		LastVisible = Reading.Visible;
-		if (!bAgain)
+		if (!bAgain || Phase == ELPH_Phase::Prepare)
 			return;
 
-		bool bFits = Reading.Visible == Plates && Reading.Holes.Num() == Plates;
 		if (Phase == ELPH_Phase::Ready)
 		{
 			if (Now - OpenedMs < LPH::ReadyDelayMs || Frames < LPH::ReadyFrames)
@@ -690,9 +704,27 @@ class ULPH_Controller : UObject
 		Tracker.Observe(Reading.Holes, Reading.Cursor, Now);
 	}
 
-	// Ready -> Track: the tracker starts from the settled holes, the cursor on plate 0 unless W/S came before. The same
-	// reading is its first observation, so a highlighted plate is taken at once when the cursor is not known (no parking
-	// hint for one poll).
+	// The lock's start (finding 1 of the review of 2.1.0): the first settled reading of the session that shows the lock's
+	// plates. In game it comes a few milliseconds after the minigame opens, before any press can move a plate (the minigame
+	// takes keys from about 100 ms on), and is kept from then on: R and a broken pick take the lock back there even when
+	// the player moved a plate before the tracker existed. An A/D/R before it (bStartLost) leaves the start to the
+	// tracker's first holes, as before 2.1.1.
+	private void KeepStart(const TArray<int>& Holes, int64 Now)
+	{
+		if (bHasStart || bStartLost)
+			return;
+		bHasStart = true;
+		StartHoles = Holes;
+		if (Tracing())
+		{
+			FString HolesLine = LPH::HolesText(Holes);
+			LogDebug(f"start {HolesLine} at +{Now - OpenedMs} ms");
+		}
+	}
+
+	// Ready -> Track: the tracker starts from the settled holes with the lock's start (KeepStart; these holes when there is
+	// none), the cursor on plate 0 unless W/S came before. The same reading is its first observation, so a highlighted
+	// plate is taken at once when the cursor is not known (no parking hint for one poll).
 	private void StartTracking(const FLPH_Reading& Reading, int64 Now)
 	{
 		// A tracker starts its Plan at 1. The autosolver runs only with a tracker and a session has one tracker, so here it
@@ -700,18 +732,24 @@ class ULPH_Controller : UObject
 		// one would be from a tracker before: stopped.)
 		if (Auto.GetState() == ELPH_AutoState::Running)
 			Auto.Stop();
+		TArray<int> Origin = Reading.Holes;
+		if (bHasStart)
+			Origin = StartHoles;
 		Tracker = Cast<ULPH_Tracker>(NewObject(this, ULPH_Tracker::StaticClass()));
-		Tracker.Init(Solver, Reading.Holes, !bEarlyNav, LPH::GraceMs);
+		Tracker.Init(Solver, Origin, Reading.Holes, !bEarlyNav, LPH::GraceMs);
 		Tracker.Observe(Reading.Holes, Reading.Cursor, Now);
 		Phase = ELPH_Phase::Track;
 		LoggedHoles = Reading.Holes;
 		if (Tracing())
 		{
 			FString HolesLine = LPH::HolesText(Reading.Holes);
+			FString StartLine = LPH::HolesText(Origin);
+			if (!bHasStart)
+				StartLine += " (a move came before the first reading)";
 			FString CursorText = "0";
 			if (bEarlyNav)
 				CursorText = "unknown";
-			LogDebug(f"tracking from {HolesLine}, cursor {CursorText}, highlight {Reading.Cursor}");
+			LogDebug(f"tracking from {HolesLine}, start {StartLine}, cursor {CursorText}, highlight {Reading.Cursor}");
 		}
 	}
 
@@ -853,6 +891,9 @@ class ULPH_Controller : UObject
 		Plates = 0;
 		SessionMessage = "";
 		bEarlyNav = false;
+		bHasStart = false;
+		StartHoles.Reset();
+		bStartLost = false;
 		bHasLast = false;
 		LastHoles.Reset();
 		LastVisible = 0;
@@ -920,5 +961,11 @@ class ULPH_Controller : UObject
 	private bool Tracing() const
 	{
 		return ModLog != nullptr && ModLog.bDebug;
+	}
+
+	// Whether the session reads the plates: from the moment the lock is known until it has a hint or gives up.
+	private bool ReadsPlates() const
+	{
+		return Phase == ELPH_Phase::Prepare || Phase == ELPH_Phase::Ready || Phase == ELPH_Phase::Track;
 	}
 }
