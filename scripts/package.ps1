@@ -10,9 +10,14 @@
 # It refuses to pack while LPH::DebugAlways (Config.as) is true: that switch forces the debug lines on for the in-game
 # checks and must be false in a release. -AllowDebugAlways packs anyway, as out\LockPickHelper-<version>-debug.zip (an
 # archive for trying out, not for release); the release name is only for DebugAlways false.
-# Usage: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package.ps1 [-AllowDebugAlways]
+# Before packing it checks the lock database: python -m unittest tests.test_gen_lockgraphs, with G1R_MODKIT_DIR as it is
+# set, else <GameDir>\G1R (the game folder holds the lock scripts the generator reads). A failed or a skipped test stops
+# it: without the folder the checks against the game's sources were skipped, silently.
+# Usage: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package.ps1 [-GameDir "<Gothic 1 Remake folder>"]
+#        [-AllowDebugAlways]   (-GameDir defaults to the G1R_GAME_DIR environment variable, as for install-release.ps1)
 param(
-    [switch]$AllowDebugAlways
+    [switch]$AllowDebugAlways,
+    [string]$GameDir = $env:G1R_GAME_DIR
 )
 $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path $PSScriptRoot -Parent
@@ -47,6 +52,46 @@ if ($debugAlways) {
 }
 $readme = Get-Content (Join-Path $mod "README.txt") -Raw -Encoding UTF8
 if ($readme -notmatch [regex]::Escape("LockPick Helper $version ")) { throw "README.txt does not name version $version" }
+
+# The lock database (LockGraphs.as) against the game's lock scripts: the generator's tests, none of them skipped.
+$modkit = $env:G1R_MODKIT_DIR
+if (-not $modkit) {
+    if (-not $GameDir) {
+        throw ("The lock database check needs the game's lock scripts: pass -GameDir <Gothic 1 Remake folder> " +
+            "(or set G1R_GAME_DIR), or set G1R_MODKIT_DIR to a G1R-Modkit clone")
+    }
+    $modkit = Join-Path $GameDir "G1R"
+}
+foreach ($source in @("Script\Items\GenericItems\LockPickGeneric.as", "Script\Items\TestLockDifficulty.as")) {
+    if (-not (Test-Path (Join-Path $modkit $source))) { throw "The lock database check needs $source in $modkit" }
+}
+if (-not (Get-Command python -ErrorAction SilentlyContinue)) { throw "python is needed: the lock database check runs its tests" }
+$check = @'
+import sys, unittest
+suite = unittest.defaultTestLoader.loadTestsFromName('tests.test_gen_lockgraphs')
+result = unittest.TextTestRunner(stream=sys.stdout, verbosity=1).run(suite)
+for test, reason in result.skipped:
+    print('skipped: ' + test.id() + ': ' + reason)
+sys.exit(0 if result.wasSuccessful() and not result.skipped else 1)
+'@
+$savedModkit = $env:G1R_MODKIT_DIR
+$savedPreference = $ErrorActionPreference
+$env:G1R_MODKIT_DIR = $modkit
+$ErrorActionPreference = "Continue" # python's stderr is output here, not an error of this script
+Push-Location $repoRoot
+try {
+    $checkOutput = @(& python -c $check 2>&1 | ForEach-Object { "$_" })
+    $checkCode = $LASTEXITCODE
+} finally {
+    Pop-Location
+    $ErrorActionPreference = $savedPreference
+    $env:G1R_MODKIT_DIR = $savedModkit
+}
+if ($checkCode -ne 0) {
+    throw ("The lock database check failed or skipped tests (python -m unittest tests.test_gen_lockgraphs, " +
+        "G1R_MODKIT_DIR=$modkit); nothing was packed:`n" + ($checkOutput -join "`n"))
+}
+Write-Output "Lock database checked against $modkit ($(($checkOutput | Select-String -Pattern '^Ran ').Line))"
 
 # The stage: the tracked files of the mod's folder without the tests, and the license as LICENSE.txt.
 $stage = Join-Path $repoRoot "out\package"

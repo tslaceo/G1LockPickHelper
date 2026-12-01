@@ -177,8 +177,9 @@ The mod is `mod/LockPickHelper/` (`GothicMod.json`, `Script/LockPickHelper/*.as`
   [Modkit](https://github.com/AlkimiaInteractive/G1R-Modkit) sources and rewrites
   `mod/LockPickHelper/Script/LockPickHelper/LockGraphs.as` and `tools/oracle/locks_data.lua`.
 - Tests of the generator: `python -m unittest tests.test_gen_lockgraphs` (from the repository root). The checks
-  against the Modkit sources run when `G1R_MODKIT_DIR` points to the clone; the ones against the 1.2.0 database need
-  Lua 5.4 and the tag `v1.2.0`.
+  against the Modkit sources run when `G1R_MODKIT_DIR` points to the clone, or to the game's `G1R` folder (it holds the
+  same lock scripts); the ones against the 1.2.0 database need Lua 5.4 and the tag `v1.2.0`. Without them those checks
+  are skipped.
 - Tests of the texts: `python -m unittest tests.test_texts` checks the YAML files against each other and against
   `Texts.as` (the same IDs, one language per file, `{0}` where English has it, English as the code falls back to).
 - Reference data for the solver: `lua tools/oracle/golden.lua` (Lua 5.4, from the repository root; about a minute) runs
@@ -192,7 +193,9 @@ The mod is `mod/LockPickHelper/` (`GothicMod.json`, `Script/LockPickHelper/*.as`
 - Release archive: `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package.ps1` →
   `out\LockPickHelper-<version>.zip`, whose entries are `G1R/Mods/LockPickHelper/...` (extract it into the game
   folder). It packs only the files git tracks in `mod/LockPickHelper` and refuses to pack while that folder has an
-  uncommitted or untracked file, or while `LPH::DebugAlways` in `Config.as` is true.
+  uncommitted or untracked file, or while `LPH::DebugAlways` in `Config.as` is true. First it runs the tests of the
+  generator against the game's lock scripts (`-GameDir "<game folder>"` or `G1R_GAME_DIR`; `G1R_MODKIT_DIR` when it is
+  set) and stops when one fails or is skipped.
 - The release build in the game, as a player gets it:
   `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-release.ps1 -GameDir "<game folder>"` extracts
   that archive into the game folder, replacing `G1R\Mods\LockPickHelper`, and checks the result.

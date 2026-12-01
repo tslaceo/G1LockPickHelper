@@ -334,9 +334,12 @@ no world object. F9 in the middle of a minigame, and in the middle of auto-pick,
   full cases (55 of them without a safe path) and 17 quick ones. The solver must give the same keys.
 - **The texts.** `python -m unittest tests.test_texts`: the YAML files and `Texts.as` (above, "Language").
 - **The generator.** `python -m unittest tests.test_gen_lockgraphs`: the parser on `tests/fixtures/modkit_locks_sample.as`,
-  the outputs, and, with `G1R_MODKIT_DIR` set, the 416 locks of the Modkit, the lock `OC_Chest_Digger526_Lock` against what
+  the outputs, and, with `G1R_MODKIT_DIR` set (a Modkit clone, or the game's `G1R` folder, which holds the same
+  `Script/Items` lock scripts), the 416 locks of the Modkit, the lock `OC_Chest_Digger526_Lock` against what
   1.x read in game (`tests/fixtures/groundtruth.json`), the start holes of `OC_Chest_Mud_Lock`, equality with the 1.2.0
-  database, and that the committed `LockGraphs.as` is what the generator writes.
+  database, and that the committed `LockGraphs.as` is what the generator writes. Without the folder (or Lua 5.4) those
+  checks are skipped; `scripts/package.ps1` runs the tests with the game's folder and does not pack when one fails or
+  is skipped.
 - Not covered by tests, checked in game: the extension, the focus catcher, the key binding, the widgets in the window
   and in the layer, the row labels in the options menu and how they follow the game's language.
 
