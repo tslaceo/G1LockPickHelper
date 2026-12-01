@@ -42,6 +42,31 @@ void LPHTests_GlueLogText(ULPH_TestRun T)
 	FString Later;
 	FFileHelper::LoadFileToString(Later, Probe.Path);
 	T.True(Later.Contains("one more") && Later.Contains(Text), "the file has both lines");
+
+	// 2.1.1, finding 3 of the review of 2.1.0: Flush wrote the whole log again every time.
+	T.Begin("Glue: Flush appends the lines that wait; Open starts the file anew");
+	ULPH_Log Appender = Cast<ULPH_Log>(NewObject(T, ULPH_Log::StaticClass()));
+	Appender.Open("LockPickHelper-tests-append.log");
+	FString Fresh;
+	T.True(FFileHelper::LoadFileToString(Fresh, Appender.Path), "Open makes the file");
+	T.EqualStr(Fresh, "", "and leaves it empty");
+	Appender.Line("first");
+	Appender.Flush();
+	FString First;
+	FFileHelper::LoadFileToString(First, Appender.Path);
+	T.True(First.Contains("first"), "the first line is in the file");
+	T.EqualStr(Appender.Buffer, "", "nothing waits in memory after Flush");
+	Appender.Line("second");
+	FString Waiting = Appender.Buffer;
+	T.True(Waiting.Contains("second") && !Waiting.Contains("first"), "only the new line waits");
+	Appender.Flush();
+	FString Both;
+	FFileHelper::LoadFileToString(Both, Appender.Path);
+	T.EqualStr(Both, First + Waiting, "the file is what it was with the new line after it");
+	Appender.Open("LockPickHelper-tests-append.log");
+	FString Again;
+	FFileHelper::LoadFileToString(Again, Appender.Path);
+	T.EqualStr(Again, "", "a new Open starts the file anew");
 }
 
 FString LPHTests_CatchText(ELPH_CatchAction Action)
