@@ -231,7 +231,8 @@ The player reads the autosolver as "auto-pick"; the code and the log keep "autos
   2.5 s, and after 3 replans in a row.
 - While it runs the counter's place shows the seconds it still needs (the "Countdown" row): each A/D counts 400 ms and
   each W/S 70 ms (measured in game over 760 presses: an A/D takes 370-420 ms until the next press, a W/S 60-70 ms),
-  rounded up. A replan recounts it.
+  rounded up. A replan recounts it. Before the first key it counts the rest of the wait until 2000 ms too, and the hint is
+  drawn again each whole second of that wait, so the counter goes down from the moment it shows.
 - Two resets of the player within 500 ms start it like F3, when it is off ("Double reset"); a reset while it runs only
   stops it.
 - F3 outside the minigame arms the session that opens within 5 s (with "Always auto-pick": skips it); F3 again in that

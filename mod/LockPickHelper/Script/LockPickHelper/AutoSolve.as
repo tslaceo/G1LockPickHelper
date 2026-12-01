@@ -80,6 +80,15 @@ class ULPH_AutoSolve : UObject
 		HeldUntilMs = AtMs;
 	}
 
+	// How long the hold still keeps the first key back at NowMs (0 once it is over): auto-pick's countdown counts it, so
+	// that it goes down from the moment it shows.
+	int HeldLeftMs(int64 NowMs) const
+	{
+		if (HeldUntilMs <= NowMs)
+			return 0;
+		return int(HeldUntilMs - NowMs);
+	}
+
 	// Off, and everything it knew about the lock forgotten.
 	void Stop()
 	{

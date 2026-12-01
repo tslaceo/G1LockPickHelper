@@ -445,7 +445,7 @@ class ULPH_Controller : UObject
 			if (Tracker == nullptr) // (Decide shows a hint only with a tracker)
 				return HiddenDisplay();
 			if (Sig != HintSig)
-				BuildHint(Sig);
+				BuildHint(Sig, Now);
 			Result.Hint = HintModel;
 		}
 		return Result;
@@ -782,7 +782,7 @@ class ULPH_Controller : UObject
 			FLPH_TrackerSummary Mark = Tracker.Summary();
 			if (Mark.Status == ELPH_Status::Ok)
 			{
-				OutSig = HintSigOf(Mark);
+				OutSig = HintSigOf(Mark, Now);
 				return ELPH_DisplayKind::Hint;
 			}
 			if (Mark.Status == ELPH_Status::NoSafePath)
@@ -818,26 +818,32 @@ class ULPH_Controller : UObject
 
 	// The hint's Sig: the session, the settings' version, the icon set, whether the autosolver runs and the tracker's
 	// numbers. The auto-pick counter follows from these too: its text from the version, its seconds from the keys left
-	// (the keys change only with Plan).
-	private FString HintSigOf(const FLPH_TrackerSummary& Mark) const
+	// (the keys change only with Plan) and, before its first key, from the whole seconds its hold has left (so that the
+	// counter goes down once a second while it waits).
+	private FString HintSigOf(const FLPH_TrackerSummary& Mark, int64 Now) const
 	{
 		int Running = 0;
+		int Held = 0;
 		if (Auto.GetState() == ELPH_AutoState::Running)
+		{
 			Running = 1;
-		FString Sig = f"hint|{Session}|{Version}|{Icons}|{Running}|";
+			if (Values.bTimer)
+				Held = Math::IntegerDivisionTrunc(Auto.HeldLeftMs(Now) + 999, 1000);
+		}
+		FString Sig = f"hint|{Session}|{Version}|{Icons}|{Running}|{Held}|";
 		Sig += f"{Mark.Plan}|{Mark.Index}|{Mark.HistoryNum}|{Mark.Pressed}|{Mark.Misses}";
 		return Sig;
 	}
 
 	// The hint's model for this Sig, from the tracker's View. While the autosolver runs its text takes the counter's place
 	// and shows whatever the counter setting (render of 1.x).
-	private void BuildHint(FString Sig)
+	private void BuildHint(FString Sig, int64 Now)
 	{
 		FLPH_TrackerView Seen = Tracker.View();
 		HintModel = ModelOf(Seen);
 		if (Auto.GetState() == ELPH_AutoState::Running)
 		{
-			HintModel.Counter = SolvingText(Seen);
+			HintModel.Counter = SolvingText(Seen, Now);
 			HintModel.bCounterAlways = true;
 		}
 		HintSig = Sig;
@@ -854,12 +860,12 @@ class ULPH_Controller : UObject
 	}
 
 	// "Auto-picking..." and, with the timer, about the seconds the keys left take: each A/D SolveEtaAdMs, each W/S
-	// SolveEtaWsMs, rounded up, at least 1.
-	private FString SolvingText(const FLPH_TrackerView& Seen) const
+	// SolveEtaWsMs, and before the first key the rest of its hold (AutoStartMs), rounded up, at least 1.
+	private FString SolvingText(const FLPH_TrackerView& Seen, int64 Now) const
 	{
 		if (!Values.bTimer)
 			return Texts.Solving;
-		int Ms = LPH::EtaMs(Seen.Keys, Seen.Index, LPH::SolveEtaAdMs, LPH::SolveEtaWsMs);
+		int Ms = LPH::EtaMs(Seen.Keys, Seen.Index, LPH::SolveEtaAdMs, LPH::SolveEtaWsMs) + Auto.HeldLeftMs(Now);
 		int Seconds = Math::Max(Math::IntegerDivisionTrunc(Ms + 999, 1000), 1);
 		return LPH::Fill(Texts.SolvingTime, f"{Seconds}");
 	}
