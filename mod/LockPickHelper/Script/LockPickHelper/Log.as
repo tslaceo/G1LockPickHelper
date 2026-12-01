@@ -29,6 +29,7 @@ class ULPH_Log : UObject
 	int64 OpenedMs = 0;
 	int64 FlushedMs = 0;
 	bool bWaiting = false; // Buffer holds lines
+	bool bFresh = false; // the file is this Open's own (its empty write went through, or a Flush since): Flush appends
 
 	// Starts a new log file Saved/<FileName>: an empty one replaces an old one with that name, Flush appends to it.
 	void Open(FString FileName)
@@ -38,7 +39,7 @@ class ULPH_Log : UObject
 		bWaiting = false;
 		OpenedMs = LPH::NowMs();
 		FlushedMs = OpenedMs;
-		FFileHelper::SaveStringToFile("", Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		bFresh = FFileHelper::SaveStringToFile("", Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 	}
 
 	// One line, stamped with the milliseconds since Open. The file is written at most once per LPH::LogFlushMs here;
@@ -70,7 +71,9 @@ class ULPH_Log : UObject
 	}
 
 	// Appends the lines that wait to the file now, as UTF-8 without a byte order mark (the default wrote UTF-16 as soon as
-	// a line had Cyrillic). Lines the file did not take stay in memory for the next Flush.
+	// a line had Cyrillic). Lines the file did not take stay in memory for the next Flush. While the file is not this
+	// Open's own (Open could not empty it: another program held it), the lines, then every line since Open, replace it
+	// instead, so that a log never holds two runs of the game (the review of 2.1.1, L2).
 	void Flush()
 	{
 		if (Path.IsEmpty())
@@ -78,9 +81,12 @@ class ULPH_Log : UObject
 		FlushedMs = LPH::NowMs();
 		if (!bWaiting)
 			return;
-		if (!FFileHelper::SaveStringToFile(Buffer, Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,
-				uint32(EFileWrite::Append)))
+		uint32 Flags = uint32(EFileWrite::None);
+		if (bFresh)
+			Flags = uint32(EFileWrite::Append);
+		if (!FFileHelper::SaveStringToFile(Buffer, Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, Flags))
 			return;
+		bFresh = true;
 		Buffer = "";
 		bWaiting = false;
 	}

@@ -50,6 +50,7 @@ void LPHTests_GlueLogText(ULPH_TestRun T)
 	FString Fresh;
 	T.True(FFileHelper::LoadFileToString(Fresh, Appender.Path), "Open makes the file");
 	T.EqualStr(Fresh, "", "and leaves it empty");
+	T.True(Appender.bFresh, "(the file is the Open's own)");
 	Appender.Line("first");
 	Appender.Flush();
 	FString First;
@@ -67,6 +68,26 @@ void LPHTests_GlueLogText(ULPH_TestRun T)
 	FString Again;
 	FFileHelper::LoadFileToString(Again, Appender.Path);
 	T.EqualStr(Again, "", "a new Open starts the file anew");
+
+	// The review of 2.1.1 (L2): an Open that could not empty the file (another program held it) must not leave the last
+	// run's lines before this one's.
+	T.Begin("Glue: a file Open could not empty is replaced by the first write that goes through");
+	FString OldRun = "[0] a line of the last run";
+	FFileHelper::SaveStringToFile(OldRun, Appender.Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+	Appender.bFresh = false; // as after an Open whose empty write failed
+	Appender.Line("third");
+	FString Third = Appender.Buffer;
+	Appender.Flush();
+	FString Replaced;
+	FFileHelper::LoadFileToString(Replaced, Appender.Path);
+	T.EqualStr(Replaced, Third, "the file holds this run's lines only");
+	T.True(Appender.bFresh, "(the file is the Open's own now)");
+	Appender.Line("fourth");
+	FString Fourth = Appender.Buffer;
+	Appender.Flush();
+	FString Then;
+	FFileHelper::LoadFileToString(Then, Appender.Path);
+	T.EqualStr(Then, Third + Fourth, "and the next lines are appended");
 }
 
 FString LPHTests_CatchText(ELPH_CatchAction Action)
