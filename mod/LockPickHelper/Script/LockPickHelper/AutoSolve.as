@@ -1,12 +1,13 @@
 // The autosolver: presses the hint's keys for the player (autosolve.lua of 1.2.0, ported by meaning).
 //
-// States: Off -> Armed (waits for the tracker: the minigame is not ready yet) -> Running -> Off. Every frame Step gets the
+// States: Off -> Armed (waits for the tracker: the lock is not read yet) -> Running -> Off. Every frame Step gets the
 // tracker's view and how many A/D the plates have not shown yet, and says which key to press now: the hint's current key.
 // After a W/S it waits the W/S gap; after an A/D, until the tracker has confirmed it from the plates. The press itself goes
 // through the game (the caller's business), so the tracker follows it like any press and a replan is simply picked up
 // (View.Plan changes). It never presses R and never presses while an A/D is unconfirmed. It stops by itself when the lock
 // is open, when there is no hint (NoSafePath / BadState), when an A/D stays unconfirmed for the timeout, and after the
-// replan limit of hint replans in a row (the model and the game disagree).
+// replan limit of hint replans in a row (the model and the game disagree). New in 2.1.1: no key before the time HoldUntil
+// gave (the controller: LPH::AutoStartMs after the minigame opened), whatever armed or started it.
 
 enum ELPH_AutoState
 {
@@ -58,14 +59,24 @@ class ULPH_AutoSolve : UObject
 	int64 AdAtMs = 0; // when our last A/D was pressed (or when a move we did not make was first seen waiting)
 	bool bAdOk = false; // no replan since that A/D
 	int64 NextAtMs = 0; // no press before this time (the pause after a W/S)
+	int64 HeldUntilMs = 0; // no press before this time either (HoldUntil); Stop keeps it
 
-	// The settings (LPH::SolveWsGapMs, LPH::SolveTimeoutMs, LPH::SolveMaxReplans in the mod). Leaves it off.
+	// The settings (LPH::SolveWsGapMs, LPH::SolveTimeoutMs, LPH::SolveMaxReplans in the mod). Leaves it off, with no hold.
 	void Init(int WsGapMs, int TimeoutMs, int MaxReplans)
 	{
 		GapMs = WsGapMs;
 		LimitMs = TimeoutMs;
 		ReplanLimit = MaxReplans;
+		HeldUntilMs = 0;
 		Stop();
+	}
+
+	// No key before AtMs, whatever arms or starts it until then (the setting, F3, a double reset): the controller holds it
+	// until LPH::AutoStartMs after the minigame opened. The minigame took keys from about 100 ms on the PC that measured
+	// it, but a slower one may not take them that early. Stop does not undo it: F3 twice is no way around it.
+	void HoldUntil(int64 AtMs)
+	{
+		HeldUntilMs = AtMs;
 	}
 
 	// Off, and everything it knew about the lock forgotten.
@@ -88,7 +99,7 @@ class ULPH_AutoSolve : UObject
 			State = ELPH_AutoState::Armed;
 	}
 
-	// F3. bTracking: the tracker exists (the minigame is ready). Returns the new state.
+	// F3. bTracking: the tracker exists (the lock has been read). Returns the new state.
 	ELPH_AutoState Toggle(bool bTracking)
 	{
 		if (State != ELPH_AutoState::Off)
@@ -166,7 +177,7 @@ class ULPH_AutoSolve : UObject
 			bAdWaiting = false;
 		}
 
-		if (NowMs < NextAtMs)
+		if (NowMs < NextAtMs || NowMs < HeldUntilMs)
 			return false;
 		if (View.Index < 0 || View.Index >= View.Keys.Num())
 			return false;

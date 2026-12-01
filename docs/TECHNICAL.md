@@ -92,8 +92,15 @@ plate, white on the others, none while the lock resets. `Cast<UMaterialInstance>
 reads it. 1.x had to infer the cursor from the presses; 2.0 still tracks it from the presses and uses the highlight
 when the tracker does not know it and no press waits for the game.
 
-**Readiness.** The game ignores presses for the first moments. The session starts tracking after 2000 ms and 30 frames
-since the minigame opened, and two settled readings in a row that agree.
+**Readiness.** The minigame takes W/S/A/D from about 0.1 s after it opens (measured on Build106; 0.55 s on the first
+minigame after loading a save), and the plates are settled a few milliseconds after it opens. The session reads the
+plates from the moment the lock is known, also while the solver prepares: the first settled reading that shows the lock's
+plates is the lock's start, where R and a broken pick take it (a move before the tracker exists then leaves no wrong
+start behind; an A/D/R before that reading leaves the start to the tracker's first holes). The tracker starts at the first
+two settled readings in a row that agree once the solver is ready: for a lock prepared before, within about 50 ms. Up to
+2.1.0 the hint waited 2 s, for a game that was thought to ignore presses that long. Auto-pick still waits: its first key
+comes no earlier than 2000 ms after the minigame opened (`AutoStartMs`), however it was started, since the early input
+was measured on one fast PC.
 
 ## Presses
 
@@ -202,8 +209,9 @@ plate, A before D, the first of the least cursor travel; W/S walk the cursor fir
 A 7-plate lock has 823,543 states and needs about 230 ms of work (the probe's plain version took 1.8 s). `Begin` only
 builds the moves; `Step(BudgetMs)` fills `Dist` and searches in pieces of 1000 states, looking at the clock after each,
 and does at least one piece per call. The controller gives it 6 ms a frame, so a lock is prepared over about 40 frames
-with no hitch. Until it is ready the hint says nothing, then "Thinking…" once the 2 s ready delay has passed. The
-last two prepared locks stay in memory (by lock and skill).
+with no hitch. Until it is ready the hint says nothing for the first 300 ms after the minigame opened
+(`ThinkingDelayMs`, so that a lock ready sooner shows no message first), then "Thinking…". The last two prepared locks
+stay in memory (by lock and skill).
 
 ## Tracker and autosolver
 
@@ -213,9 +221,10 @@ The player reads the autosolver as "auto-pick"; the code and the log keep "autos
   a move that does not show within 1200 ms or a reading that disagrees makes it take the game's holes, infer the cursor
   from the plate that moved, and replan. When the cursor cannot be inferred the new hint starts with up to n-1 S presses
   to park it on plate 0 (S does not wrap); a known highlight replaces that. A strained move may break the pick, which
-  resets the lock and the cursor: strains and a return to the starting holes forget the cursor. R sends the lock back
-  to the start.
-- The autosolver presses the hint's current key. After a W/S it waits 60 ms; after an A/D, until the plates confirm it.
+  resets the lock and the cursor: strains and a return to the lock's start (its first reading) forget the cursor. R
+  sends the lock back to the start.
+- The autosolver presses the hint's current key, the first one no earlier than 2000 ms after the minigame opened. After
+  a W/S it waits 60 ms; after an A/D, until the plates confirm it.
   It stops when the lock opens, on any press of the player, when the minigame closes, when an A/D does not show within
   2.5 s, and after 3 replans in a row.
 - While it runs the counter's place shows the seconds it still needs (the "Countdown" row): each A/D counts 400 ms and
@@ -230,13 +239,13 @@ The player reads the autosolver as "auto-pick"; the code and the log keep "autos
 
 `ULPH_Controller` is one session, from the window opening to its closing, and knows nothing of the game. The glue tells
 it what happens (opened, the lock, the plates read, the player's presses, F3, F4, closed), asks for the key to send, and
-draws what it returns. Phases: `Lock` (waiting for the lock) -> `Prepare` (the solver works) -> `Ready` (waiting for the
-minigame to take presses and for two equal readings) -> `Track`; `Idle` when there is no hint (not in the database, the
+draws what it returns. Phases: `Lock` (waiting for the lock) -> `Prepare` (the solver works) -> `Ready` (waiting for two
+equal readings) -> `Track`; `Idle` when there is no hint (not in the database, the
 visible plates do not fit, no lock).
 
 `Display` decides in this order: the note (F3/F4/stops; shown with the hint hidden too, and outside a minigame), the
 session's message, the hint (or the tracker's "no safe path" / "can't read"; nothing once the lock is open),
-"waiting for the lock", "Thinking…", nothing. F4 off hides all but the note. Its `Sig` is a string that changes exactly
+"waiting for the lock", "Thinking…" (these two not in the first 300 ms of a minigame), nothing. F4 off hides all but the note. Its `Sig` is a string that changes exactly
 when the picture has to: session, settings version, icon set, whether the autosolver runs, the tracker's plan, index,
 history length, pressed and misses. The glue asks `DisplaySig` every frame (no copies) and `Display` only when it
 changed, so the model, which copies the tracker's keys and history, is built once per change. Every time the

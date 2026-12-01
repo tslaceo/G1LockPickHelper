@@ -6,25 +6,29 @@
 // LPH::NowMs() (the tests hand in their own clock); only the solver's budget per frame is real time.
 //
 // A session goes through phases: Lock (waiting for the lock's name) -> Prepare (the solver works BudgetMs a frame; a lock
-// prepared before comes from the cache of the last LPH::ContextCache locks, ready at once) -> Ready (the minigame takes
-// presses only after ReadyDelayMs since it opened and ReadyFrames frames, and the plates count only when two settled
-// readings in a row agree) -> Track (the tracker follows the presses and the readings). Idle: no hint for this minigame -
-// its lock is not in the database, the visible plates do not fit it, or it has no lock (a chest or door that is not
-// locked); the session then shows its message, or nothing, until it closes. The plates are read from Prepare on: the
-// first settled reading that shows the lock's plates is the lock's start, where R and a broken pick take it back.
+// prepared before comes from the cache of the last LPH::ContextCache locks, ready at once) -> Ready (the plates count only
+// when two settled readings in a row agree) -> Track (the tracker follows the presses and the readings). Idle: no hint for
+// this minigame - its lock is not in the database, the visible plates do not fit it, or it has no lock (a chest or door
+// that is not locked); the session then shows its message, or nothing, until it closes. The plates are read from Prepare
+// on: the first settled reading that shows the lock's plates is the lock's start, where R and a broken pick take it back.
+// Since 2.1.1 the hint does not wait for the game: in game the minigame takes keys from about 100 ms on, and a lock
+// prepared before is read by then.
 //
 // Auto-pick: the session's autosolver is armed at the start by the auto-pick setting or by F3 shortly before (and by F3
-// or a double reset before the tracker exists); it runs once there is a tracker. Every frame TakeKey asks it for a key;
-// the glue sends that key to the game with Broadcast, and its handler, which sees the press during that call, reports it
-// with OwnKey (the tracker takes it; the autosolver goes on). Any press of the player (PlayerKey) stops it. It stops by
-// itself when the lock is open, when there is no hint, when an A/D does not show in time, after too many replans, and when
-// its own key did not reach the handler (OwnKeyMissed); all but the open lock show a note. The session's end stops it.
+// or a double reset before the tracker exists); it runs once there is a tracker, and its first key comes no earlier than
+// LPH::AutoStartMs after the minigame opened, however it started (a slower PC may not take keys that early). Every frame
+// TakeKey asks it for a key; the glue sends that key to the game with Broadcast, and its handler, which sees the press
+// during that call, reports it with OwnKey (the tracker takes it; the autosolver goes on). Any press of the player
+// (PlayerKey) stops it. It stops by itself when the lock is open, when there is no hint, when an A/D does not show in
+// time, after too many replans, and when its own key did not reach the handler (OwnKeyMissed); all but the open lock show
+// a note. The session's end stops it.
 //
 // Display shows, in this order: the note (F3, F4, auto-pick stopped or unavailable; shown with the hint off too and outside
 // a minigame), the session's message, the hint (or the tracker's NoSafePath / BadState; nothing once the lock is open),
 // "auto-pick waits for the lock" (only once the lock is known; outside a minigame while F3 arms the next one), Thinking
-// (new in 2.0: the solver still prepares after ReadyDelayMs), nothing. F4 off hides all but the note. While the autosolver
-// runs, the hint's counter says so ("Auto-picking... N s" with the timer), whatever the counter setting.
+// (new in 2.0: the solver still prepares), nothing; in a minigame those two wait LPH::ThinkingDelayMs from its opening. F4
+// off hides all but the note. While the autosolver runs, the hint's counter says so ("Auto-picking... N s" with the
+// timer), whatever the counter setting.
 //
 // The glue, every frame of an open minigame: Tick (with the plates read when WantsReading), then TakeKey (and its
 // Broadcast), then DisplaySig - and Display only when that changed. Opened/LockFound/NoLock/Closed, Solve (F3), ToggleHint
@@ -63,7 +67,7 @@ enum ELPH_Phase
 	Off, // no minigame
 	Lock, // the minigame is open, its lock is not known yet
 	Prepare, // the solver prepares the lock
-	Ready, // the solver is ready; waiting until the minigame takes presses
+	Ready, // the solver is ready; waiting for two equal settled readings
 	Track, // the hint follows the player
 	Idle // no hint for this minigame
 }
@@ -143,7 +147,6 @@ class ULPH_Controller : UObject
 	private ELPH_Phase Phase = ELPH_Phase::Off;
 	private int Session = 0; // grows with every Opened
 	private int64 OpenedMs = 0;
-	private int Frames = 0; // Ticks since Opened
 	private FName LockName;
 	private int Removed = 0; // the connections the skill removed
 	private int Plates = 0; // the lock's plates in the database
@@ -202,13 +205,15 @@ class ULPH_Controller : UObject
 	}
 
 	// A minigame opened: a new session that waits for its lock (a session the glue did not close ends here). Its
-	// autosolver is armed by the auto-pick setting, or as F3 said shortly before (the hero sits down first).
+	// autosolver is armed by the auto-pick setting, or as F3 said shortly before (the hero sits down first), and presses
+	// nothing before LPH::AutoStartMs from now, however it starts.
 	void Opened(int64 Now)
 	{
 		EndSession();
 		Session++;
 		Phase = ELPH_Phase::Lock;
 		OpenedMs = Now;
+		Auto.HoldUntil(Now + LPH::AutoStartMs);
 		bool bSolve = Values.bAutoPick;
 		if (bEarly && Now < EarlyUntilMs)
 			bSolve = bEarlySolve;
@@ -292,13 +297,12 @@ class ULPH_Controller : UObject
 		return Now - LastReadMs >= LPH::PollMs;
 	}
 
-	// Every frame of an open minigame: counts the frame, lets the solver work while it prepares, and takes the reading of
-	// the plates when there is one.
+	// Every frame of an open minigame: lets the solver work while it prepares, and takes the reading of the plates when
+	// there is one.
 	void Tick(int64 Now, bool bHasReading, const FLPH_Reading& Reading)
 	{
 		if (Phase == ELPH_Phase::Off)
 			return;
-		Frames++;
 		if (Phase == ELPH_Phase::Prepare)
 		{
 			PrepareTicks++;
@@ -659,8 +663,8 @@ class ULPH_Controller : UObject
 
 	// A reading from the moment the lock is known (tick of 1.x). The first settled one that shows the lock's plates is its
 	// start (KeepStart). Then only two equal settled readings in a row count, and only once the solver is ready: in Ready
-	// such a pair starts the tracker once the minigame takes presses (or ends the session's hint when the visible plates
-	// do not fit the lock); in Track it goes to the tracker.
+	// such a pair starts the tracker (or ends the session's hint when the visible plates do not fit the lock); in Track it
+	// goes to the tracker.
 	private void TakeReading(const FLPH_Reading& Reading, int64 Now)
 	{
 		bool bFits = Reading.Visible == Plates && Reading.Holes.Num() == Plates;
@@ -676,8 +680,6 @@ class ULPH_Controller : UObject
 
 		if (Phase == ELPH_Phase::Ready)
 		{
-			if (Now - OpenedMs < LPH::ReadyDelayMs || Frames < LPH::ReadyFrames)
-				return;
 			if (!bFits)
 			{
 				FString LockText = LockName.ToString();
@@ -785,11 +787,14 @@ class ULPH_Controller : UObject
 				return Say(Texts.BadState, OutText, OutSig);
 			return Hide(OutSig); // the lock is open
 		}
-		// Not before the lock is known: a chest or door that is not locked opens the minigame too. The armed autosolver's
-		// message comes before Thinking: the player asked for it.
-		if (Auto.GetState() == ELPH_AutoState::Armed && Phase != ELPH_Phase::Lock)
+		// Not before the lock is known: a chest or door that is not locked opens the minigame too. Not in the first
+		// ThinkingDelayMs either: a lock that is read in a few frames shows its hint without a message flashing first. The
+		// armed autosolver's message comes before Thinking, in its place: the player asked for it.
+		if (Phase == ELPH_Phase::Lock || Now - OpenedMs < LPH::ThinkingDelayMs)
+			return Hide(OutSig);
+		if (Auto.GetState() == ELPH_AutoState::Armed)
 			return Say(Texts.SolveArmed, OutText, OutSig);
-		if (Phase == ELPH_Phase::Prepare && Now - OpenedMs >= LPH::ReadyDelayMs)
+		if (Phase == ELPH_Phase::Prepare)
 			return Say(Texts.Thinking, OutText, OutSig);
 		return Hide(OutSig);
 	}
@@ -885,7 +890,6 @@ class ULPH_Controller : UObject
 		Auto.Stop();
 		Solver = nullptr;
 		Tracker = nullptr;
-		Frames = 0;
 		LockName = NAME_None;
 		Removed = 0;
 		Plates = 0;

@@ -1,7 +1,7 @@
 // AutoSolve.as: the 20 cases of tests/autosolve_test.lua of 1.2.0 (cases 01 to 20, in the order of that file). The keys and
 // the tracker's Index are 0-based here, and "a new keys table" of 1.x is a new Plan number. Cases 01 to 16 hand the
 // autosolver a tracker view made by hand; cases 17 to 20 drive it together with a real tracker against a fake minigame
-// (ULPH_FakeGame and the Digger526 solver of TrackerTest.as).
+// (ULPH_FakeGame and the Digger526 solver of TrackerTest.as). Case 21 is 2.1.1's hold (HoldUntil).
 
 enum ELPH_TestSwallow
 {
@@ -179,6 +179,7 @@ void LPHTests_AutoSolve(ULPH_TestRun T)
 	LPHTests_AutoCases09(T);
 	LPHTests_AutoCases14(T);
 	LPHTests_AutoDriven(T);
+	LPHTests_AutoHold(T);
 }
 
 void LPHTests_AutoCases01(ULPH_TestRun T)
@@ -373,4 +374,34 @@ void LPHTests_AutoDriven(ULPH_TestRun T)
 	T.EqualStr(LPHTests_StopName(Run.Reason), "timeout", "reason");
 	bool bLastIsMove = Run.Presses.Num() > 0 && LPH::IsMove(Run.Presses[Run.Presses.Num() - 1]);
 	T.True(bLastIsMove, "the last press is the unconfirmed A/D");
+}
+
+// New in 2.1.1: the controller holds the autosolver's first key until LPH::AutoStartMs after the minigame opened.
+void LPHTests_AutoHold(ULPH_TestRun T)
+{
+	// 21
+	T.Begin("AutoSolve 21 HoldUntil: no key before that time, however it was armed or started; Stop keeps it, Init clears it");
+	FLPH_TrackerView View = LPHTests_AutoView("D", 0, 1);
+	ULPH_AutoSolve Auto = LPHTests_NewAuto(T);
+	Auto.HoldUntil(2000);
+	Auto.Arm();
+	T.EqualStr(LPHTests_AutoStep(Auto, View, 0, 100), "-", "armed: no key while held");
+	T.EqualStr(LPHTests_StateName(Auto.GetState()), "running", "but it runs once the tracker is there");
+	T.EqualStr(LPHTests_AutoStep(Auto, View, 0, 1999), "-", "still held 1 ms before");
+	T.EqualStr(LPHTests_AutoStep(Auto, View, 0, 2000), "D", "the key at the time");
+	Auto = LPHTests_NewAuto(T);
+	Auto.HoldUntil(2000);
+	Auto.Toggle(true);
+	T.EqualStr(LPHTests_AutoStep(Auto, View, 0, 500), "-", "F3 with the tracker: no key while held");
+	Auto.Toggle(true); // off
+	Auto.Toggle(true); // on again
+	T.EqualStr(LPHTests_AutoStep(Auto, View, 0, 1000), "-", "F3 twice does not undo the hold");
+	T.EqualStr(LPHTests_AutoStep(Auto, LPHTests_AutoViewNoHint(ELPH_Status::Solved, 1), 0, 1500), "-/solved",
+		"it still stops by itself while held");
+	Auto.Arm();
+	T.EqualStr(LPHTests_AutoStep(Auto, View, 0, 2500), "D", "after the time it presses");
+	Auto.HoldUntil(5000);
+	Auto.Init(60, 2500, 3);
+	Auto.Toggle(true);
+	T.EqualStr(LPHTests_AutoStep(Auto, View, 0, 0), "D", "Init clears the hold");
 }

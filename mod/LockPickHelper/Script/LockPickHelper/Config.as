@@ -1,11 +1,11 @@
 // The mod's internal numbers, all in milliseconds unless the name or comment says otherwise. They are not settings:
-// the player's choices live in Settings.as. The first block is carried over from config.lua of 1.2.0 unchanged.
+// the player's choices live in Settings.as. The first block is carried over from config.lua of 1.2.0 unchanged, but for
+// its ready delay and ready frames: the hint waited 2 s for the game to take keys, until 2.1.1 measured that it takes them
+// from about 100 ms on (AutoStartMs keeps the 2 s for auto-pick's first key).
 
 namespace LPH
 {
 	const int PollMs = 50; // how often the plates are read while a minigame is open
-	const int ReadyDelayMs = 2000; // the game ignores presses right after the minigame opens; no hint before this
-	const int ReadyFrames = 30; // and at least this many frames since the start (a loading freeze stops frames, not the clock)
 	const int GraceMs = 1200; // how long a move may stay invisible before the game is believed
 	const int ToggleNoteMs = 1500; // how long the on/off note stays after the toggle key
 	const int SolveWsGapMs = 60; // autosolver: pause after its W/S
