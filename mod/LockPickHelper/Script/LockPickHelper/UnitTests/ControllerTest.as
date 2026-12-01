@@ -250,9 +250,13 @@ class ULPH_CtlRig : UObject
 		Log.Open("LockPickHelper-tests-controller.log");
 	}
 
-	bool Logged(FString Text) const
+	// Whether the controller's log has this text: the lines that wait are written, the file is read back.
+	bool Logged(FString Text)
 	{
-		return Log.Buffer.Contains(Text);
+		Log.Flush();
+		FString Written;
+		FFileHelper::LoadFileToString(Written, Log.Path);
+		return Written.Contains(Text);
 	}
 
 	// Frames until the controller has had Count more settled readings (at most 1000 frames).

@@ -1,6 +1,7 @@
 // The mod's log: a text file in the game's Saved folder (the release game writes no log of its own). A new file on
-// every Open; the lines wait in memory and the whole file is written again on Flush (reading the file back on every
-// line, as the probe did, is slow).
+// every Open; the lines wait in memory and Flush appends them to the file (EFileWrite::Append of the engine's
+// SaveStringToFile). Up to 2.1.0 Flush wrote the whole log again every time, which grew with the log (finding 3 of the
+// review of 2.1.0: 2.6 ms a write at 1 MB); reading the file back on every line, as the probe did, is slow too.
 
 namespace LPH
 {
@@ -24,18 +25,20 @@ class ULPH_Log : UObject
 	bool bDebug = false;
 
 	FString Path;
-	FString Buffer;
+	FString Buffer; // the lines that are not in the file yet
 	int64 OpenedMs = 0;
 	int64 FlushedMs = 0;
-	bool bWaiting = false; // lines in Buffer that are not in the file yet
+	bool bWaiting = false; // Buffer holds lines
 
-	// Starts a new log file Saved/<FileName> (an old one with that name is replaced).
+	// Starts a new log file Saved/<FileName>: an empty one replaces an old one with that name, Flush appends to it.
 	void Open(FString FileName)
 	{
 		Path = FPaths::ProjectSavedDir() + FileName;
 		Buffer = "";
+		bWaiting = false;
 		OpenedMs = LPH::NowMs();
-		Flush();
+		FlushedMs = OpenedMs;
+		FFileHelper::SaveStringToFile("", Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 	}
 
 	// One line, stamped with the milliseconds since Open. The file is written at most once per LPH::LogFlushMs here;
@@ -66,13 +69,19 @@ class ULPH_Log : UObject
 			Line(Text);
 	}
 
-	// Writes the file now, as UTF-8 without a byte order mark (the default wrote UTF-16 as soon as a line had Cyrillic).
+	// Appends the lines that wait to the file now, as UTF-8 without a byte order mark (the default wrote UTF-16 as soon as
+	// a line had Cyrillic). Lines the file did not take stay in memory for the next Flush.
 	void Flush()
 	{
 		if (Path.IsEmpty())
 			return;
 		FlushedMs = LPH::NowMs();
+		if (!bWaiting)
+			return;
+		if (!FFileHelper::SaveStringToFile(Buffer, Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,
+				uint32(EFileWrite::Append)))
+			return;
+		Buffer = "";
 		bWaiting = false;
-		FFileHelper::SaveStringToFile(Buffer, Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 	}
 }

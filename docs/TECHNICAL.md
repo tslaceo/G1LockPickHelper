@@ -289,8 +289,9 @@ controller reads is the caller's `LPH::NowMs()`, so the tests keep their own clo
 
 `LockPickHelper.log` in `%LOCALAPPDATA%\G1R\Saved\` (the release game has no log of its own for mods), a new file on
 every start, UTF-8 without a byte order mark (`FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM`; the default turned the
-file into UTF-16 as soon as a line held Cyrillic). The lines wait in memory and the whole file is written again at most
-every 250 ms (`FlushIfDue()` each frame) and at the end of a minigame.
+file into UTF-16 as soon as a line held Cyrillic). The lines wait in memory and are appended to the file
+(`SaveStringToFile` with `EFileWrite::Append`) at most every 250 ms (`FlushIfDue()` each frame) and at the end of a
+minigame; up to 2.1.0 the whole file was written again each time.
 
 The start line: the mod's version, the game build, the database's build, source and lock count, the game's language
 and where the texts come from (`texts from the game's text database`, or `texts built in` when the database does not
