@@ -5,9 +5,40 @@
 // Every read checks for a missing object and comes back empty rather than failing: in the main menu there is no hero, no
 // lock scene and no minigame.
 
+// What the search for the minigame's lock saw (LPHGame::SearchLock): one walk, from which FindLock picks the lock
+// (LPH::PickLock) and DescribeLockSearch writes the debug line (LPH::LockSearchText), so that the line always describes
+// what the search did. Up to 2.1.0 the two walked the abilities and the objects each on their own (finding 6 of the
+// review of 2.1.0).
+
+// An interaction ability of the hero that holds an actor.
+struct FLPH_HeldObject
+{
+	FName Ability; // the ability's class
+	bool bEnded = false; // m_AbilityEnded (there is no IsActive() in the script API)
+	FName Target; // the actor's name
+	bool bInteractive = false; // the actor is an AInteractiveObjectActor (an object that may have a lock)
+	FName Lock; // its lock (None: none, or the actor is no such object)
+}
+
+// An object with a lock within LPH::LockSearchCm of the hero.
+struct FLPH_NearLock
+{
+	FName ObjectName;
+	FName Lock;
+	float Distance = 0.0; // from the hero
+}
+
+struct FLPH_LockSearch
+{
+	bool bHero = false; // false: there is no hero (the main menu), and nothing else was looked at
+	TArray<FLPH_HeldObject> Held; // in the order of the walk
+	TArray<FLPH_NearLock> Near; // in the order of the walk; not walked when the abilities decide (unless the log asks)
+}
+
 namespace LPH
 {
 	const float HoleTolerance = 0.3; // a plate this close to a hole's centre stands in it
+	const float LockSearchCm = 400.0; // the fallback looks for the lock among the objects this close to the hero
 
 	// The settled offset (the plate's X minus its bar's X) of hole 1..7, measured in the game; D moves toward hole 7.
 	float HoleCentre(int Hole)
@@ -67,12 +98,86 @@ namespace LPH
 		}
 		return "";
 	}
+
+	// Whether the hero's abilities decide the lock: one that has not ended holds an object that may have a lock (its lock,
+	// or none for a chest or door that is not locked - and then no fallback: the lock of another chest nearby is not its
+	// lock).
+	bool HeldDecides(const TArray<FLPH_HeldObject>& Held)
+	{
+		for (int i = 0; i < Held.Num(); i++)
+		{
+			if (!Held[i].bEnded && Held[i].bInteractive)
+				return true;
+		}
+		return false;
+	}
+
+	// FindLock's choice from what the search saw: the lock of the first ability that has not ended and holds an object with
+	// a lock; when such abilities hold only objects without one, none (no fallback); with no such ability at all, the
+	// nearest object with a lock within LockSearchCm (of equal distances the later one). False, and None, when there is
+	// no hero or no lock.
+	bool PickLock(const FLPH_LockSearch& Search, FName& OutLock)
+	{
+		OutLock = NAME_None;
+		if (!Search.bHero)
+			return false;
+		bool bHeldUnlocked = false;
+		for (int i = 0; i < Search.Held.Num(); i++)
+		{
+			if (Search.Held[i].bEnded || !Search.Held[i].bInteractive)
+				continue;
+			if (!Search.Held[i].Lock.IsNone())
+			{
+				OutLock = Search.Held[i].Lock;
+				return true;
+			}
+			bHeldUnlocked = true;
+		}
+		if (bHeldUnlocked)
+			return false;
+		float Nearest = LockSearchCm;
+		bool bFound = false;
+		for (int i = 0; i < Search.Near.Num(); i++)
+		{
+			if (Search.Near[i].Distance > Nearest)
+				continue;
+			Nearest = Search.Near[i].Distance;
+			OutLock = Search.Near[i].Lock;
+			bFound = true;
+		}
+		return bFound;
+	}
+
+	// The search for the log, one line: each interaction ability of the hero that holds an actor (its class, whether it has
+	// ended, the actor, its lock) and each object with a lock within LockSearchCm (its name, lock and distance in whole
+	// cm); "no hero" without one.
+	FString LockSearchText(const FLPH_LockSearch& Search)
+	{
+		if (!Search.bHero)
+			return "no hero";
+		FString Text = "abilities:";
+		for (int i = 0; i < Search.Held.Num(); i++)
+		{
+			FLPH_HeldObject Held = Search.Held[i];
+			Text += f" {Held.Ability} (ended {Held.bEnded}, {Held.Target}, lock {Held.Lock});";
+		}
+		if (Search.Held.Num() == 0)
+			Text += " none;";
+		Text += " near:";
+		for (int i = 0; i < Search.Near.Num(); i++)
+		{
+			FLPH_NearLock Near = Search.Near[i];
+			int Cm = Math::FloorToInt(Near.Distance + 0.5);
+			Text += f" {Near.ObjectName} (lock {Near.Lock}, {Cm} cm);";
+		}
+		if (Search.Near.Num() == 0)
+			Text += " none";
+		return Text;
+	}
 }
 
 namespace LPHGame
 {
-	const float LockSearchCm = 400.0; // the fallback looks for the lock among the objects this close to the hero
-
 	AGothicCharacter Hero()
 	{
 		return Cast<AGothicCharacter>(Gameplay::GetPlayerCharacter(0));
@@ -88,19 +193,18 @@ namespace LPHGame
 		return Definition.m_Lock;
 	}
 
-	// The lock of the chest or door the hero is picking (the m_Lock of its definition). First the hero's interaction
-	// ability that is not over and holds an object (GA_Human_OpenContainer for a chest); there is no IsActive() in the
-	// script API, and an ability that has ended may still point at the last object it used. An object with no lock (a
-	// chest or door that is not locked) gives false and no fallback: the lock of another chest nearby is not its lock.
-	// With no such ability: the nearest object with a lock within LockSearchCm. False when there is no hero or no lock.
-	bool FindLock(FName& OutLock)
+	// One walk of what the search for the lock looks at (FLPH_LockSearch): the hero's interaction abilities that hold an
+	// actor (GA_Human_OpenContainer for a chest; an ability that has ended may still point at the last object it used)
+	// and, unless the abilities decide (LPH::HeldDecides) and bAllNear is false, the objects with a lock within
+	// LPH::LockSearchCm. Nothing without a hero.
+	FLPH_LockSearch SearchLock(bool bAllNear)
 	{
-		OutLock = NAME_None;
+		FLPH_LockSearch Search;
 		AGothicCharacter Player = Hero();
 		if (Player == nullptr)
-			return false;
+			return Search;
+		Search.bHero = true;
 
-		bool bHeldUnlocked = false;
 		UAbilitySystemComponent Abilities = Player.GetAbilitySystemComponent();
 		if (Abilities != nullptr)
 		{
@@ -115,85 +219,25 @@ namespace LPHGame
 				for (UGameplayAbility Ability : Instances)
 				{
 					UGameplayAbilityInteractionBase Interaction = Cast<UGameplayAbilityInteractionBase>(Ability);
-					if (Interaction == nullptr || Interaction.m_AbilityEnded)
-						continue;
-					AInteractiveObjectActor Object = Cast<AInteractiveObjectActor>(Interaction.m_InteractiveActor.Get());
-					if (Object == nullptr)
-						continue;
-					FName Lock = LockOf(Object);
-					if (!Lock.IsNone())
-					{
-						OutLock = Lock;
-						return true;
-					}
-					bHeldUnlocked = true;
-				}
-			}
-		}
-		if (bHeldUnlocked)
-			return false;
-
-		TArray<AInteractiveObjectActor> Objects;
-		GetAllActorsOfClass(AInteractiveObjectActor::StaticClass(), Objects);
-		float Nearest = LockSearchCm;
-		bool bFound = false;
-		for (AInteractiveObjectActor Object : Objects)
-		{
-			if (Object == nullptr)
-				continue;
-			FName Lock = LockOf(Object);
-			if (Lock.IsNone())
-				continue;
-			float Distance = Object.ActorLocation.Distance(Player.ActorLocation);
-			if (Distance > Nearest)
-				continue;
-			Nearest = Distance;
-			OutLock = Lock;
-			bFound = true;
-		}
-		return bFound;
-	}
-
-	// For the log: everything FindLock looks at - each interaction ability of the hero that holds an object (its class,
-	// whether it has ended, the object, its lock) and each object with a lock within LockSearchCm (its name, lock and
-	// distance). One line; "no hero" without one.
-	FString DescribeLockSearch()
-	{
-		AGothicCharacter Player = Hero();
-		if (Player == nullptr)
-			return "no hero";
-		FString Text = "abilities:";
-		int Abilities = 0;
-		UAbilitySystemComponent System = Player.GetAbilitySystemComponent();
-		if (System != nullptr)
-		{
-			TArray<FGameplayAbilitySpecHandle> Handles;
-			System.GetAllAbilities(Handles);
-			for (FGameplayAbilitySpecHandle Handle : Handles)
-			{
-				FGameplayAbilitySpec Spec;
-				if (!System.FindAbilitySpecFromHandle(Handle, Spec))
-					continue;
-				TArray<UGameplayAbility> Instances = Spec.GetAbilityInstances();
-				for (UGameplayAbility Ability : Instances)
-				{
-					UGameplayAbilityInteractionBase Interaction = Cast<UGameplayAbilityInteractionBase>(Ability);
 					if (Interaction == nullptr)
 						continue;
 					AActor Target = Interaction.m_InteractiveActor.Get();
 					if (Target == nullptr)
 						continue;
 					AInteractiveObjectActor Object = Cast<AInteractiveObjectActor>(Target);
-					FName Lock = LockOf(Object);
-					Text += f" {Ability.Class.Name} (ended {Interaction.m_AbilityEnded}, {Target.Name}, lock {Lock});";
-					Abilities++;
+					FLPH_HeldObject Held;
+					Held.Ability = Ability.Class.Name;
+					Held.bEnded = Interaction.m_AbilityEnded;
+					Held.Target = Target.Name;
+					Held.bInteractive = Object != nullptr;
+					Held.Lock = LockOf(Object);
+					Search.Held.Add(Held);
 				}
 			}
 		}
-		if (Abilities == 0)
-			Text += " none;";
-		Text += " near:";
-		int Near = 0;
+		if (!bAllNear && LPH::HeldDecides(Search.Held))
+			return Search;
+
 		TArray<AInteractiveObjectActor> Objects;
 		GetAllActorsOfClass(AInteractiveObjectActor::StaticClass(), Objects);
 		for (AInteractiveObjectActor Object : Objects)
@@ -204,15 +248,30 @@ namespace LPHGame
 			if (Lock.IsNone())
 				continue;
 			float Distance = Object.ActorLocation.Distance(Player.ActorLocation);
-			if (Distance > LockSearchCm)
+			if (Distance > LPH::LockSearchCm)
 				continue;
-			int Cm = Math::FloorToInt(Distance + 0.5);
-			Text += f" {Object.Name} (lock {Lock}, {Cm} cm);";
-			Near++;
+			FLPH_NearLock Near;
+			Near.ObjectName = Object.Name;
+			Near.Lock = Lock;
+			Near.Distance = Distance;
+			Search.Near.Add(Near);
 		}
-		if (Near == 0)
-			Text += " none";
-		return Text;
+		return Search;
+	}
+
+	// The lock of the chest or door the hero is picking (the m_Lock of its definition), as LPH::PickLock chooses it from
+	// the search: the hero's interaction ability that is not over and holds an object; an object with no lock (a chest or
+	// door that is not locked) gives false and no fallback. With no such ability: the nearest object with a lock within
+	// LPH::LockSearchCm. False when there is no hero or no lock.
+	bool FindLock(FName& OutLock)
+	{
+		return LPH::PickLock(SearchLock(false), OutLock);
+	}
+
+	// For the log: everything the search looks at (LPH::LockSearchText), the objects nearby too.
+	FString DescribeLockSearch()
+	{
+		return LPH::LockSearchText(SearchLock(true));
 	}
 
 	// The hero's lockpicking skill (LockpickPrecision: the game removes round(precision) connections of the lock's list);

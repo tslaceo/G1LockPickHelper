@@ -70,7 +70,9 @@ anew in every world.
 -> `Spec.GetAbilityInstances()`; `IsActive()` is not in the script API, so an ability counts when `m_AbilityEnded` is
 false. `AInteractiveObjectActor.GetInteractiveObjectDefinition().m_Lock` is the lock's name (an `FName`). An object with
 no lock (a chest or door that is not locked opens the minigame too) gives no lock and no hint, and no fallback: the lock
-of another chest nearby is not its lock. With no such ability the nearest object with a lock within 4 m is taken.
+of another chest nearby is not its lock. With no such ability the nearest object with a lock within 4 m is taken. One
+walk (`LPHGame::SearchLock`) collects what the search sees; the choice (`LPH::PickLock`) and the debug line
+`lock search: …` (`LPH::LockSearchText`) are both made from it.
 
 **The skill.** `Hero.GetAttributeValue(UAttributeSet_Lockpicking, n"LockpickPrecision", 0)`. When the minigame starts, the
 game removes the first `round(precision)` connections of the lock's authored list (from Tautellini's public notes;
