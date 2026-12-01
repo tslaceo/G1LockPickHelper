@@ -4,10 +4,11 @@
 // tracker's summary and current key (no copies of its keys and history) and how many A/D the plates have not shown yet,
 // and says which key to press now: the hint's current key. After a W/S it waits the W/S gap; after an A/D, until the
 // tracker has confirmed it from the plates. The press itself goes through the game (the caller's business), so the
-// tracker follows it like any press and a replan is simply picked up (Plan changes). It never presses R and never presses while an A/D is unconfirmed. It stops by itself when the lock
-// is open, when there is no hint (NoSafePath / BadState), when an A/D stays unconfirmed for the timeout, and after the
-// replan limit of hint replans in a row (the model and the game disagree). New in 2.1.1: no key before the time HoldUntil
-// gave (the controller: LPH::AutoStartMs after the minigame opened), whatever armed or started it.
+// tracker follows it like any press and a replan is simply picked up (Plan changes). It never presses R and never
+// presses while an A/D is unconfirmed. It stops by itself when the lock is open, when there is no hint (NoSafePath /
+// BadState), when an A/D stays unconfirmed for the timeout, and after the replan limit of hint replans in a row (the
+// model and the game disagree). New in 2.1.1: no key before the time HoldUntil gave (the controller: LPH::AutoStartMs
+// after the minigame opened), whatever armed or started it.
 
 enum ELPH_AutoState
 {

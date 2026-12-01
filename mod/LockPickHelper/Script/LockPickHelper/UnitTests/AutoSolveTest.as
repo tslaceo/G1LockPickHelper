@@ -1,7 +1,8 @@
-// AutoSolve.as: the 20 cases of tests/autosolve_test.lua of 1.2.0 (cases 01 to 20, in the order of that file). The keys and
-// the tracker's Index are 0-based here, and "a new keys table" of 1.x is a new Plan number. Cases 01 to 16 hand the
-// autosolver a tracker view made by hand (as Step takes it since 2.1.1: its summary and its current key); cases 17 to 20 drive it together with a real tracker against a fake minigame
-// (ULPH_FakeGame and the Digger526 solver of TrackerTest.as). Case 21 is 2.1.1's hold (HoldUntil).
+// AutoSolve.as: the 20 cases of tests/autosolve_test.lua of 1.2.0 (cases 01 to 20, in the order of that file). The keys
+// and the tracker's Index are 0-based here, and "a new keys table" of 1.x is a new Plan number. Cases 01 to 16 hand the
+// autosolver a tracker view made by hand (as Step takes it since 2.1.1: its summary and its current key); cases 17 to
+// 20 drive it together with a real tracker against a fake minigame (ULPH_FakeGame and the Digger526 solver of
+// TrackerTest.as). Case 21 is 2.1.1's hold (HoldUntil).
 
 enum ELPH_TestSwallow
 {

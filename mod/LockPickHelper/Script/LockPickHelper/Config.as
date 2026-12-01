@@ -26,9 +26,11 @@ namespace LPH
 	const int HotkeyTwiceMs = 150; // F3/F4 by the key binding and by the key catcher this close together: one press
 	const int PadNameWaitMs = 1500; // after a switch to the gamepad, icons that go by its name wait this long for the name (R15)
 
-	// New in 2.1.1.
-	const int AutoStartMs = 2000; // auto-pick's first key not before this since the minigame opened (measured: the game took keys from about 100 ms, on one fast PC)
-	const int ThinkingDelayMs = 300; // "Thinking..." (or the armed auto-pick's message in its place) not before this since the minigame opened: a lock that is ready sooner shows its hint without a message flashing first
+	// New in 2.1.1. The hint does not wait for the game any more; auto-pick does, for its first key (the game took keys
+	// from about 100 ms on the PC that measured it; a slower one may not). Thinking, or the armed auto-pick's message in
+	// its place, waits a little, so that a lock that is ready sooner shows its hint without a message flashing first.
+	const int AutoStartMs = 2000; // auto-pick's first key not before this since the minigame opened
+	const int ThinkingDelayMs = 300; // Thinking (or the armed auto-pick's message) not before this since the minigame opened
 
 	const FString ModVersion = "2.1.1"; // also modVersion in GothicMod.json
 
