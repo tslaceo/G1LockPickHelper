@@ -15,7 +15,7 @@ struct FLPH_Texts
 	FString HintOff; // {0}: the key's name
 	FString Solving; // instead of the counter while the autosolver presses
 	FString SolvingTime; // the same with the timer; {0}: about the seconds left
-	FString SolveArmed; // F3 or auto-pick before the minigame is ready
+	FString SolveArmed; // F3 or auto-pick before the lock is read
 	FString SolveStopped; // the autosolver stopped by itself
 	FString SolveUnavailable;
 	FString SolveOn; // {0}: the key's name, or DoubleReset

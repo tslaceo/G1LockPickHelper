@@ -4,10 +4,11 @@
 
 - The hint appears as soon as the mod has read the lock, not 2 seconds after the minigame opens. The game takes keys
   almost at once, so the hint is now there when you start. A big lock the first time can show "Thinking…" for a
-  moment. Auto-pick still makes its first move 2 seconds after the minigame opens.
-- Fixed: if you moved a plate before the hint appeared, a reset (R) or a broken pick afterwards made the hint plan from
-  a position the lock was not in, until the plates or your next move put it right.
-- The detailed log (`Debug=True` or `-LPHDebug`) is now added to as you play instead of being written anew every time.
+  moment. Auto-pick still makes its first move 2 seconds after the minigame opens, and its countdown counts that wait.
+- Fixed: if you moved a plate before the hint appeared, a reset (R) afterwards made the hint plan from a position the
+  lock was not in, and after a broken pick the hint could take the wrong plate for the one the pick was on, until the
+  plates or your next move put it right.
+- The detailed log (`Debug=True` or `-LPHDebug`): the file is no longer rewritten whole several times a second.
 - The release archive is only made after the lock database has been checked against the game's own lock scripts.
 
 ## 2.1.0

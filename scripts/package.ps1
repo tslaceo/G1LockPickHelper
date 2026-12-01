@@ -12,7 +12,7 @@
 # archive for trying out, not for release); the release name is only for DebugAlways false.
 # Before packing it checks the lock database: python -m unittest tests.test_gen_lockgraphs, with G1R_MODKIT_DIR as it is
 # set, else <GameDir>\G1R (the game folder holds the lock scripts the generator reads). A failed or a skipped test stops
-# it: without the folder the checks against the game's sources were skipped, silently.
+# it, and so does a run of no tests: without the folder the checks against the game's sources were skipped, silently.
 # Usage: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package.ps1 [-GameDir "<Gothic 1 Remake folder>"]
 #        [-AllowDebugAlways]   (-GameDir defaults to the G1R_GAME_DIR environment variable, as for install-release.ps1)
 param(
@@ -72,7 +72,9 @@ suite = unittest.defaultTestLoader.loadTestsFromName('tests.test_gen_lockgraphs'
 result = unittest.TextTestRunner(stream=sys.stdout, verbosity=1).run(suite)
 for test, reason in result.skipped:
     print('skipped: ' + test.id() + ': ' + reason)
-sys.exit(0 if result.wasSuccessful() and not result.skipped else 1)
+if result.testsRun == 0:
+    print('no test ran')
+sys.exit(0 if result.wasSuccessful() and not result.skipped and result.testsRun > 0 else 1)
 '@
 $savedModkit = $env:G1R_MODKIT_DIR
 $savedPreference = $ErrorActionPreference
