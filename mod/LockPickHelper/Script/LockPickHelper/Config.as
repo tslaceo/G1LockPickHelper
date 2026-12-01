@@ -31,6 +31,7 @@ namespace LPH
 	// its place, waits a little, so that a lock that is ready sooner shows its hint without a message flashing first.
 	const int AutoStartMs = 2000; // auto-pick's first key not before this since the minigame opened
 	const int ThinkingDelayMs = 300; // Thinking (or the armed auto-pick's message) not before this since the minigame opened
+	const int AutoStartFrames = 30; // and auto-pick's first key not before this many frames (a loading freeze stops frames, not the clock)
 
 	const FString ModVersion = "2.1.1"; // also modVersion in GothicMod.json
 

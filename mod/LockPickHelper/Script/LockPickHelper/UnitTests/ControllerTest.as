@@ -383,6 +383,22 @@ int LPHTests_SolvingSeconds(FString Text, const FLPH_Texts& X)
 	return -1;
 }
 
+// Whether the auto-pick counter texts, in the order shown, are all seconds and never go up (and there are two at least).
+bool LPHTests_CountersNeverUp(const TArray<FString>& Counters, const FLPH_Texts& X)
+{
+	if (Counters.Num() < 2)
+		return false;
+	int Last = 1000;
+	for (int i = 0; i < Counters.Num(); i++)
+	{
+		int Seconds = LPHTests_SolvingSeconds(Counters[i], X);
+		if (Seconds < 1 || Seconds > Last)
+			return false;
+		Last = Seconds;
+	}
+	return true;
+}
+
 // The autosolver's state: "off", "armed" or "running".
 FString LPHTests_CtlAuto(ULPH_CtlRig Rig)
 {
@@ -517,8 +533,8 @@ void LPHTests_Controller(ULPH_TestRun T)
 	LPHTests_ControllerHold(T, Db, Three, Start);
 }
 
-// The two equal settled readings of tick() of 1.x. 1.x's "hint appears after the ready delay" and "the hint waits for
-// ready_frames frames even when the clock jumps" went in 2.1.1 with the wait (case 02 with them).
+// The two equal settled readings of tick() of 1.x. 1.x's "hint appears after the ready delay" went in 2.1.1 with the
+// wait; "the hint waits for ready_frames frames even when the clock jumps" holds for auto-pick's first key now (02).
 void LPHTests_ControllerReady(ULPH_TestRun T, ULPH_LockDb Db, ULPH_Solver Three, const TArray<int>& Start)
 {
 	FString Plan = LPHTests_Plan(Three, Start, 0);
@@ -533,6 +549,23 @@ void LPHTests_ControllerReady(ULPH_TestRun T, ULPH_LockDb Db, ULPH_Solver Three,
 	T.EqualStr(LPHTests_CtlPlan(Rig.Shown), Plan, "the keys are the solver's plan from plate 0");
 	T.EqualStr(Rig.Shown.Hint.Counter, f"0/{Total}", "counter");
 	T.True(Rig.Shown.Hint.bLines, "lines, as configured");
+
+	T.Begin("Controller 02 auto-pick's first key waits for AutoStartFrames frames as well when the clock jumps (a loading freeze); the hint does not");
+	Rig = LPHTests_CtlRig(T, Db, LPHTests_CtlAlways());
+	Rig.Open(n"LPHTest_Three", 0.0, Three, Start);
+	Rig.FrameMs = 1000;
+	for (int i = 0; i < 10; i++)
+		Rig.Frame();
+	T.True(Rig.Now >= LPH::AutoStartMs, "(the clock is past AutoStartMs)");
+	T.EqualStr(LPHTests_CtlAutoKind(Rig.Shown), "auto-pick hint", "the hint and auto-pick's counter after 10 long frames");
+	T.EqualInt(Rig.OwnKeys.Num(), 0, "but no key");
+	Rig.FrameMs = 10;
+	for (int i = 10; i < LPH::AutoStartFrames - 1; i++)
+		Rig.Frame();
+	T.EqualInt(Rig.OwnKeys.Num(), 0, "none in the frame before AutoStartFrames");
+	Rig.Frame();
+	T.EqualInt(Rig.OwnKeys.Num(), 1, "the first move in frame AutoStartFrames");
+	T.EqualStr(LPH::KeysText(Rig.OwnKeys), Plan.Mid(0, 1), "(the hint's first key)");
 
 	T.Begin("Controller 03 the hint waits for two equal settled readings in a row");
 	Rig = LPHTests_CtlRig(T, Db, LPHTests_CtlLines());
@@ -650,6 +683,7 @@ void LPHTests_ControllerPresses(ULPH_TestRun T, ULPH_LockDb Db, ULPH_Solver Thre
 void LPHTests_ControllerNoHint(ULPH_TestRun T, ULPH_LockDb Db, ULPH_Solver Three, const TArray<int>& Start)
 {
 	FLPH_Texts En = LPH::TextsEn();
+	FString Plan = LPHTests_Plan(Three, Start, 0);
 	FLPH_Texts Ru = LPHTests_TextsRu();
 	TArray<FString> Letters;
 
@@ -684,6 +718,10 @@ void LPHTests_ControllerNoHint(ULPH_TestRun T, ULPH_LockDb Db, ULPH_Solver Three
 	Rig.Open(n"LPHTest_Three", 0.0, Three, Start);
 	Rig.Run(100);
 	T.EqualStr(LPHTests_CtlAutoKind(Rig.Shown), "auto-pick hint", "(an armed autosolver on a known lock: the hint and its counter)");
+	int Before = LPHTests_SolvingSeconds(Rig.Shown.Hint.Counter, En);
+	T.True(Before > LPHTests_EtaSeconds(Plan, 0), f"its counter counts the wait for the first move ({Before} s)");
+	Rig.Run(1000);
+	T.EqualInt(LPHTests_SolvingSeconds(Rig.Shown.Hint.Counter, En), Before - 1, "a second later: one second less");
 
 	T.Begin("Controller 11 visible plates other than the database's: a message, no tracking");
 	Rig = LPHTests_CtlRig(T, Db, LPHTests_CtlLines());
@@ -1021,6 +1059,7 @@ void LPHTests_ControllerSolve(ULPH_TestRun T, ULPH_LockDb Db, ULPH_Solver Three,
 	Rig.Ctl.LockFound(n"LPHTest_Three", 0.0, Rig.Now);
 	Rig.Run(100);
 	T.EqualStr(LPHTests_CtlAutoKind(Rig.Shown), "auto-pick hint", "once the lock is known and read: the hint and auto-pick's counter");
+	T.True(LPHTests_SolvingSeconds(Rig.Shown.Hint.Counter, En) > LPHTests_EtaSeconds(Plan, 0), "its counter counts the wait for the first move");
 	Rig.Run(LPH::AutoStartMs - 500);
 	T.EqualInt(Rig.OwnKeys.Num(), 0, "nothing pressed before AutoStartMs");
 	Rig.RunUntilOpen(20000);
@@ -1064,6 +1103,7 @@ void LPHTests_ControllerSolve(ULPH_TestRun T, ULPH_LockDb Db, ULPH_Solver Three,
 void LPHTests_ControllerEarly(ULPH_TestRun T, ULPH_LockDb Db, ULPH_Solver Three, const TArray<int>& Start)
 {
 	FLPH_Texts En = LPH::TextsEn();
+	FString Plan = LPHTests_Plan(Three, Start, 0);
 
 	T.Begin("Controller 26 F3 outside a minigame arms the one that opens within SolveEarlyMs");
 	ULPH_CtlRig Rig = LPHTests_CtlRig(T, Db, LPHTests_CtlLines());
@@ -1075,6 +1115,7 @@ void LPHTests_ControllerEarly(ULPH_TestRun T, ULPH_LockDb Db, ULPH_Solver Three,
 	T.EqualStr(LPHTests_CtlAuto(Rig), "armed", "the minigame 4 s later is armed");
 	Rig.Run(100);
 	T.EqualStr(LPHTests_CtlAutoKind(Rig.Shown), "auto-pick hint", "and shows it once its lock is read");
+	T.True(LPHTests_SolvingSeconds(Rig.Shown.Hint.Counter, En) > LPHTests_EtaSeconds(Plan, 0), "its counter counts the wait for the first move");
 	Rig.RunUntilOpen(20000);
 	T.EqualStr(LPHTests_AutoHolesText(Rig.Game.Holes), "4 4 4", "solved");
 	T.EqualInt(Rig.Game.Strains, 0, "strains");
@@ -1106,8 +1147,13 @@ void LPHTests_ControllerEarly(ULPH_TestRun T, ULPH_LockDb Db, ULPH_Solver Three,
 	T.EqualStr(LPHTests_CtlAuto(Rig), "armed", "armed at the start");
 	Rig.Run(100);
 	T.EqualStr(LPHTests_CtlAutoKind(Rig.Shown), "auto-pick hint", "it shows so once the lock is read");
+	int Before = LPHTests_SolvingSeconds(Rig.Shown.Hint.Counter, En);
+	T.True(Before > LPHTests_EtaSeconds(Plan, 0), f"its counter counts the wait for the first move ({Before} s)");
+	Rig.Run(1000);
+	T.EqualInt(LPHTests_SolvingSeconds(Rig.Shown.Hint.Counter, En), Before - 1, "a second later: one second less");
 	Rig.RunUntilOpen(20000);
 	T.EqualStr(LPHTests_AutoHolesText(Rig.Game.Holes), "4 4 4", "solved");
+	T.True(LPHTests_CountersNeverUp(Rig.Counters, En), f"the counter never went up, from its first text to the open lock ({Rig.Counters.Num()} texts)");
 	Rig.Close();
 	Rig.Solve();
 	Rig.Frame();
@@ -1665,29 +1711,79 @@ void LPHTests_ControllerStart(ULPH_TestRun T, ULPH_LockDb Db, ULPH_Solver Three,
 	T.EqualStr(LPHTests_AutoHolesText(Rig.Game.Holes), LPHTests_AutoHolesText(KirgoStart), "(the game is back at the start)");
 	T.EqualStr(LPHTests_CtlPlan(Rig.Shown), Golden, "the plates and the highlight confirm it");
 
-	T.Begin("Controller 47 an A/D before the tracker, then a broken pick: the cursor is forgotten at the lock's first holes");
-	FString FromStart = LPHTests_Plan(Three, Start, 0);
-	TArray<int> Shifted = LPHTests_Holes3(2, 4, 4); // A on plate 0 of LPHTest_Three: plate 1 goes with it
-	Rig = LPHTests_CtlRig(T, Db, LPHTests_CtlLines());
-	Rig.Open(n"LPHTest_Three", 0.0, Three, Start);
-	Rig.Game.ReadyMs = 0; // a game that takes keys at once
+	T.Begin("Controller 47 an A/D while a big lock prepares, then a broken pick: the cursor is forgotten at the lock's first holes");
+	Rig = LPHTests_CtlRig(T, Real, LPHTests_CtlLines());
+	Rig.Ctl.BudgetMs = 1;
+	Rig.Open(n"OC_Chest_Kirgo_Lock", 0.0, Kirgo, KirgoStart);
 	Rig.Game.bHighlight = false; // (the highlight would give the cursor back with the next reading)
-	Rig.Frame(); // the first reading: the lock's start
+	Rig.Run(200);
 	Rig.Press(ELPH_Key::A);
-	T.EqualStr(LPHTests_AutoHolesText(Rig.Game.Holes), "2 4 4", "(the game took the A)");
+	T.True(LPH::SameHoles(Rig.Game.Holes, Moved), "(the game took the A)");
 	for (int Guard = 0; Guard < 5000 && Rig.Shown.Kind != ELPH_DisplayKind::Hint; Guard++)
 		Rig.Frame();
-	T.EqualStr(LPHTests_CtlPlan(Rig.Shown), LPHTests_Plan(Three, Shifted, 0), "the hint from the moved plates, the cursor on plate 0");
+	T.EqualStr(LPHTests_CtlPlan(Rig.Shown), FromMoved, "the hint from the moved plates, the cursor on plate 0");
 	// The pick breaks on the player's next move (W, then D on plate 1): the game puts the plates back to the start and the
 	// pick on plate 0. One move from the moved plates would explain those holes too (D on plate 0), but they are the
 	// lock's start: the cursor is not known.
 	Rig.Ctl.PlayerKey(ELPH_Key::W, Rig.Now);
 	Rig.Ctl.PlayerKey(ELPH_Key::D, Rig.Now);
-	Rig.Game.Holes = Start;
+	Rig.Game.Holes = KirgoStart;
 	Rig.Game.Cursor = 0;
 	Rig.Game.MovingUntilMs = Rig.Now + Rig.Game.AnimMs;
 	Rig.RunSettled(2); // (a reading counts when the next one agrees)
-	T.EqualStr(LPHTests_CtlPlan(Rig.Shown), "SS" + FromStart, "back at the lock's first holes: parked, then the plan from there");
+	T.EqualStr(LPHTests_CtlPlan(Rig.Shown), "SSSSSS" + Golden, "back at the lock's first holes: parked, then the plan from there");
+
+	// The review of 2.1.1 (M2): the first frames of a minigame were measured on one 7-plate chest only; the plates are a
+	// pool the game sets up for each lock.
+	FLPH_Texts En = LPH::TextsEn();
+	FString FromStart = LPHTests_Plan(Three, Start, 0);
+	TArray<int> Stale = LPHTests_Holes3(5, 5, 4);
+	T.Begin("Controller 50 the lock's start is its first two equal readings: a first reading that differs is not, an A/D between the two leaves none");
+	T.True(LPHTests_Plan(Three, Stale, 0) != FromStart, "(the plans from the two holes differ)");
+	Rig = LPHTests_CtlRig(T, Db, LPHTests_CtlLines());
+	Rig.Open(n"LPHTest_Three", 0.0, Three, Start);
+	Rig.Game.bHighlight = false;
+	Rig.Game.Holes = Stale; // the first frame shows other holes
+	Rig.Frame();
+	Rig.Game.Holes = Start;
+	for (int Guard = 0; Guard < 5000 && Rig.Shown.Kind != ELPH_DisplayKind::Hint; Guard++)
+		Rig.Frame();
+	T.EqualStr(LPHTests_CtlPlan(Rig.Shown), FromStart, "(the hint from the plates)");
+	Rig.Press(ELPH_Key::R);
+	Rig.Frame();
+	T.EqualStr(LPHTests_CtlPlan(Rig.Shown), "SS" + FromStart, "R: back to the two equal readings, not to the first one");
+	TArray<int> Shifted = LPHTests_Holes3(2, 4, 4); // A on plate 0 of LPHTest_Three: plate 1 goes with it
+	Rig = LPHTests_CtlRig(T, Db, LPHTests_CtlLines());
+	Rig.Open(n"LPHTest_Three", 0.0, Three, Start);
+	Rig.Game.ReadyMs = 0; // a game that takes keys at once
+	Rig.Game.bHighlight = false;
+	Rig.Frame(); // one reading
+	Rig.Press(ELPH_Key::A);
+	T.EqualStr(LPHTests_AutoHolesText(Rig.Game.Holes), "2 4 4", "(the game took the A)");
+	for (int Guard = 0; Guard < 5000 && Rig.Shown.Kind != ELPH_DisplayKind::Hint; Guard++)
+		Rig.Frame();
+	Rig.Press(ELPH_Key::R);
+	Rig.Frame();
+	T.EqualStr(LPHTests_CtlPlan(Rig.Shown), "SS" + LPHTests_Plan(Three, Shifted, 0),
+		"an A between the first two readings: no start, R plans from the tracker's first holes (as 2.1.0)");
+
+	T.Begin("Controller 51 visible plates that do not fit the lock: no verdict before AutoStartMs, so plates that come right in time give the hint");
+	Rig = LPHTests_CtlRig(T, Db, LPHTests_CtlLines());
+	Rig.Open(n"LPHTest_Three", 0.0, Three, Start);
+	Rig.Game.Visible = 4; // a plate of the last lock still at this one
+	Rig.Run(500);
+	T.EqualStr(LPHTests_CtlKind(Rig.Shown), "hidden", "nothing while the plates do not fit");
+	Rig.Game.Visible = 3;
+	Rig.Run(200);
+	T.EqualStr(LPHTests_CtlKind(Rig.Shown), "hint", "the hint once they fit");
+	T.True(!Rig.Saw(En.BadState), "and never Can't read the lock");
+	Rig = LPHTests_CtlRig(T, Db, LPHTests_CtlLines());
+	Rig.Open(n"LPHTest_Three", 0.0, Three, Start);
+	Rig.Game.Visible = 4;
+	Rig.Run(LPH::AutoStartMs - 100);
+	T.EqualStr(LPHTests_CtlKind(Rig.Shown), "hidden", "plates that never fit: nothing before AutoStartMs");
+	Rig.Run(300);
+	T.EqualStr(LPHTests_CtlKind(Rig.Shown), "message: " + En.BadState, "Can't read the lock after it");
 }
 
 // 2.1.1: the hint does not wait for the game any more, auto-pick does (AutoStartMs); a game that takes keys late.
@@ -1744,6 +1840,45 @@ void LPHTests_ControllerHold(ULPH_TestRun T, ULPH_LockDb Db, ULPH_Solver Three, 
 	Rig.Game.ReadyMs = 2000;
 	Rig.RunUntilOpen(20000);
 	LPHTests_CtlHeld(T, Rig, OpenedAt, Plan, "auto-pick always");
+
+	T.Begin("Controller 52 before the tracker exists: the armed message waits ThinkingDelayMs; F3 and a double reset then are held as well");
+	FLPH_Texts En = LPH::TextsEn();
+	ULPH_LockDb Real = LPHTests_MakeLockDb(T);
+	LPH_RegisterLockGraphs(Real);
+	ULPH_Solver Kirgo = LPHTests_CtlRules(T, Real, n"OC_Chest_Kirgo_Lock", 0);
+	TArray<int> KirgoStart = LPHTests_Holes7(5, 5, 4, 6, 5, 1, 7);
+	Rig = LPHTests_CtlRig(T, Real, LPHTests_CtlLines());
+	Rig.Ctl.BudgetMs = 1; // a big lock that prepares for a while
+	OpenedAt = Rig.Now;
+	Rig.Open(n"OC_Chest_Kirgo_Lock", 0.0, Kirgo, KirgoStart);
+	Rig.Run(100);
+	Rig.Solve();
+	T.EqualStr(LPHTests_CtlAuto(Rig), "armed", "(F3 at 100 ms, no tracker yet: armed)");
+	bool bEarly = false;
+	int64 ArmedFrom = -1;
+	for (int Guard = 0; Guard < 5000 && Rig.Shown.Kind != ELPH_DisplayKind::Hint; Guard++)
+	{
+		Rig.Frame();
+		if (Rig.Now - OpenedAt < LPH::ThinkingDelayMs && Rig.Shown.Kind != ELPH_DisplayKind::Hidden)
+			bEarly = true;
+		if (ArmedFrom < 0 && LPHTests_CtlKind(Rig.Shown) == "message: " + En.SolveArmed)
+			ArmedFrom = Rig.Now - OpenedAt;
+	}
+	T.True(!bEarly, "nothing before ThinkingDelayMs");
+	T.True(ArmedFrom >= LPH::ThinkingDelayMs && ArmedFrom < LPH::ThinkingDelayMs + Rig.FrameMs, f"the armed message from ThinkingDelayMs on, not Thinking (from {ArmedFrom} ms)");
+	Rig.RunUntilOpen(60000);
+	LPHTests_CtlHeld(T, Rig, OpenedAt, LPHTests_Plan(Kirgo, KirgoStart, 0), "F3 before the tracker");
+	Rig = LPHTests_CtlRig(T, Db, LPHTests_CtlLines());
+	OpenedAt = Rig.Now;
+	Rig.Open(n"LPHTest_Three", 0.0, Three, Start);
+	Rig.Game.MovingUntilMs = 500; // the plates still move: no tracker yet
+	Rig.Run(100);
+	Rig.Press(ELPH_Key::R);
+	Rig.Run(100);
+	Rig.Press(ELPH_Key::R);
+	T.EqualStr(LPHTests_CtlAuto(Rig), "armed", "(the double reset at 200 ms, no tracker yet: armed)");
+	Rig.RunUntilOpen(20000);
+	LPHTests_CtlHeld(T, Rig, OpenedAt, Plan, "a double reset before the tracker");
 }
 
 // The checks of an auto-pick that ran from the minigame's opening at OpenedAt: its first key not before AutoStartMs, every
@@ -1753,7 +1888,7 @@ void LPHTests_CtlHeld(ULPH_TestRun T, ULPH_CtlRig Rig, int64 OpenedAt, FString P
 	int64 First = Rig.FirstOwnMs - OpenedAt;
 	T.True(Rig.FirstOwnMs >= 0 && First >= LPH::AutoStartMs, What + f": the first key at {First} ms");
 	T.EqualInt(Rig.Game.Swallowed, 0, What + ": no key the game ignored");
-	T.EqualStr(LPHTests_AutoHolesText(Rig.Game.Holes), "4 4 4", What + ": the lock is open");
+	T.True(Rig.Game.IsOpen(), What + ": the lock is open");
 	T.EqualInt(Rig.Game.Strains, 0, What + ": strains");
 	T.EqualStr(LPH::KeysText(Rig.OwnKeys), Plan, What + ": the hint's keys");
 }
