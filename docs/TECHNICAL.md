@@ -244,12 +244,13 @@ equal readings) -> `Track`; `Idle` when there is no hint (not in the database, t
 visible plates do not fit, no lock).
 
 `Display` decides in this order: the note (F3/F4/stops; shown with the hint hidden too, and outside a minigame), the
-session's message, the hint (or the tracker's "no safe path" / "can't read"; nothing once the lock is open),
-"waiting for the lock", "Thinking…" (these two not in the first 300 ms of a minigame), nothing. F4 off hides all but the note. Its `Sig` is a string that changes exactly
-when the picture has to: session, settings version, icon set, whether the autosolver runs, the tracker's plan, index,
-history length, pressed and misses. The glue asks `DisplaySig` every frame (no copies) and `Display` only when it
-changed, so the model, which copies the tracker's keys and history, is built once per change. Every time the
-controller reads is the caller's `LPH::NowMs()`, so the tests keep their own clock.
+session's message, the hint (or the tracker's "no safe path" / "can't read"; nothing once the lock is open), "waiting
+for the lock", "Thinking…" (these two not in the first 300 ms of a minigame), nothing. F4 off hides all but the note.
+Its `Sig` is a string that changes exactly when the picture has to: session, settings version, icon set, whether the
+autosolver runs, the tracker's plan, index, history length, pressed and misses. The glue asks `DisplaySig` every frame
+(no copies) and `Display` only when it changed, so the model, which copies the tracker's keys and history, is built once
+per change. `TakeKey` gives the autosolver the tracker's `Summary()` and `CurrentKey()` every frame, no copies either.
+Every time the controller reads is the caller's `LPH::NowMs()`, so the tests keep their own clock.
 
 ## Settings, language, icons
 

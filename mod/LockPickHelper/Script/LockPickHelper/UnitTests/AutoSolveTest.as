@@ -1,6 +1,6 @@
 // AutoSolve.as: the 20 cases of tests/autosolve_test.lua of 1.2.0 (cases 01 to 20, in the order of that file). The keys and
 // the tracker's Index are 0-based here, and "a new keys table" of 1.x is a new Plan number. Cases 01 to 16 hand the
-// autosolver a tracker view made by hand; cases 17 to 20 drive it together with a real tracker against a fake minigame
+// autosolver a tracker view made by hand (as Step takes it since 2.1.1: its summary and its current key); cases 17 to 20 drive it together with a real tracker against a fake minigame
 // (ULPH_FakeGame and the Digger526 solver of TrackerTest.as). Case 21 is 2.1.1's hold (HoldUntil).
 
 enum ELPH_TestSwallow
@@ -85,14 +85,32 @@ FLPH_TrackerView LPHTests_AutoViewNoHint(ELPH_Status Status, int Plan)
 	return View;
 }
 
+// A view's numbers as the tracker's Summary() gives them.
+FLPH_TrackerSummary LPHTests_SummaryOf(const FLPH_TrackerView& View)
+{
+	FLPH_TrackerSummary Mark;
+	Mark.Status = View.Status;
+	Mark.Plan = View.Plan;
+	Mark.Index = View.Index;
+	Mark.HistoryNum = View.History.Num();
+	Mark.Pressed = View.Pressed;
+	Mark.Misses = View.Misses;
+	return Mark;
+}
+
 // One Step call as text: the key's letter when it says to press it, "-" when it does not, and "/<reason>" added when it has
 // just stopped itself ("-/timeout"). Key and Stop start as values Step must overwrite (R is never a hint's key; Stop
-// Timeout would show), so a Step that leaves its results unset fails the check.
+// Timeout would show), so a Step that leaves its results unset fails the check. The view goes in as the tracker hands it
+// over: its summary and its current key, Keys[Index] (none when Index is outside Keys).
 FString LPHTests_AutoStepWith(ULPH_AutoSolve Auto, const FLPH_TrackerView& View, bool bHasView, int Pending, int64 Now)
 {
+	bool bHasKey = View.Index >= 0 && View.Index < View.Keys.Num();
+	ELPH_Key Current = ELPH_Key::R;
+	if (bHasKey)
+		Current = View.Keys[View.Index];
 	ELPH_Key Key = ELPH_Key::R;
 	ELPH_AutoStop Stop = ELPH_AutoStop::Timeout;
-	bool bPress = Auto.Step(View, bHasView, Pending, Now, Key, Stop);
+	bool bPress = Auto.Step(LPHTests_SummaryOf(View), bHasKey, Current, bHasView, Pending, Now, Key, Stop);
 	FString Text = "-";
 	if (bPress)
 		Text = LPH::KeyLetter(Key);
@@ -140,10 +158,11 @@ FLPH_AutoDriveResult LPHTests_AutoDrive(UObject Outer, ULPH_Solver Solver, const
 		if (Now % LPH::PollMs == 0 && !bBlind)
 			Tracker.Observe(Shown, -1, Now);
 
-		FLPH_TrackerView View = Tracker.View();
+		ELPH_Key Current = ELPH_Key::R;
+		bool bHasKey = Tracker.CurrentKey(Current);
 		ELPH_Key Key = ELPH_Key::R;
 		ELPH_AutoStop Stop = ELPH_AutoStop::None;
-		bool bPress = Auto.Step(View, true, Tracker.Pending(), Now, Key, Stop);
+		bool bPress = Auto.Step(Tracker.Summary(), bHasKey, Current, true, Tracker.Pending(), Now, Key, Stop);
 		if (Stop != ELPH_AutoStop::None)
 		{
 			Result.Reason = Stop;

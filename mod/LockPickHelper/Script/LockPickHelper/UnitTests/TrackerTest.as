@@ -1,6 +1,6 @@
 // Tracker.as: the 30 cases of tests/tracker_test.lua of 1.2.0 (cases 01 to 30, in the order of that file, with the cursor
 // 0-based and Observe given -1 as the highlight, as 1.x had no highlight), then the cases of the highlight that 2.0 added
-// (31 to 38) and of Summary (39); then 2.1.1's lock start apart from the tracker's first holes (40).
+// (31 to 38) and of Summary (39); then 2.1.1's lock start apart from the tracker's first holes (40) and CurrentKey (41).
 
 // The fake minigame: applies presses the way the game does (W/S clamp, a strained move changes nothing).
 class ULPH_FakeGame : UObject
@@ -750,6 +750,49 @@ void LPHTests_TrackerStart(ULPH_TestRun T, ULPH_Solver Free3)
 	Before.Key(ELPH_Key::D, 100);
 	Before.Observe(Start, -1, 1500);
 	T.EqualStr(LPHTests_Hint(Before), LPHTests_Plan(Free3, Start, 0), "(without the start it takes plate 0 for the cursor)");
+
+	// 41
+	T.Begin("Tracker 41 CurrentKey is Keys[Index] of View, and none when View has none");
+	Tr = LPHTests_NewTracker(T, Free3, Start, true);
+	T.EqualStr(LPHTests_CurrentText(Tr), LPHTests_ViewCurrentText(Tr.View()), "a new tracker");
+	Tr.Key(LPHTests_WrongKey(Tr), 0);
+	T.EqualStr(LPHTests_CurrentText(Tr), LPHTests_ViewCurrentText(Tr.View()), "after a miss");
+	FLPH_TrackerView V = Tr.View();
+	Tr.Key(V.Keys[V.Index], 10);
+	T.EqualStr(LPHTests_CurrentText(Tr), LPHTests_ViewCurrentText(Tr.View()), "after the hinted key");
+	Tr.Key(ELPH_Key::R, 20);
+	T.EqualStr(LPHTests_CurrentText(Tr), LPHTests_ViewCurrentText(Tr.View()), "after R");
+	Tr = LPHTests_NewTracker(T, Free3, Start, true);
+	V = Tr.View();
+	TArray<ELPH_Key> Keys = V.Keys;
+	for (ELPH_Key Key : Keys)
+		Tr.Key(Key, 0);
+	T.EqualStr(LPHTests_CurrentText(Tr), "none", "the keys used up, the game not showing the open lock yet: none");
+	T.EqualStr(LPHTests_ViewCurrentText(Tr.View()), "none", "(View has none either)");
+	Tr.Observe(LPHTests_Holes3(4, 4, 4), -1, 100);
+	T.EqualStr(LPHTests_CurrentText(Tr), "none", "the lock open: none");
+	ULPH_Tracker Stuck = LPHTests_NewTracker(T, Free3, LPHTests_Holes3(9, 4, 4), true);
+	T.EqualStr(LPHTests_CurrentText(Stuck), "none", "no hint (BadState): none");
+	ULPH_Tracker Bare = Cast<ULPH_Tracker>(NewObject(T, ULPH_Tracker::StaticClass()));
+	Bare.Init(nullptr, Start, Start, true, LPH::GraceMs);
+	T.EqualStr(LPHTests_CurrentText(Bare), "none", "no solver: none");
+}
+
+// The tracker's CurrentKey as a letter ("none" when it has none).
+FString LPHTests_CurrentText(ULPH_Tracker Tracker)
+{
+	ELPH_Key Key = ELPH_Key::R;
+	if (!Tracker.CurrentKey(Key))
+		return "none";
+	return LPH::KeyLetter(Key);
+}
+
+// Keys[Index] of a view as a letter ("none" when Index is outside Keys).
+FString LPHTests_ViewCurrentText(const FLPH_TrackerView& V)
+{
+	if (V.Index < 0 || V.Index >= V.Keys.Num())
+		return "none";
+	return LPH::KeyLetter(V.Keys[V.Index]);
 }
 
 FString LPHTests_StatusName(ELPH_Status Status)

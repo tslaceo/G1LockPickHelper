@@ -278,6 +278,16 @@ class ULPH_Tracker : UObject
 		return Result;
 	}
 
+	// The hint's current key, Keys[Index] of View() without copying the keys: false when there is none (no hint, the keys
+	// used up, the lock open). The autosolver reads this and Summary() every frame.
+	bool CurrentKey(ELPH_Key& OutKey) const
+	{
+		if (bDone || Status != ELPH_Status::Ok || Index < 0 || Index >= Keys.Num())
+			return false;
+		OutKey = Keys[Index];
+		return true;
+	}
+
 	// The last plate (0 for a lock without plates).
 	int LastPlate() const
 	{

@@ -1,10 +1,10 @@
 // The autosolver: presses the hint's keys for the player (autosolve.lua of 1.2.0, ported by meaning).
 //
 // States: Off -> Armed (waits for the tracker: the lock is not read yet) -> Running -> Off. Every frame Step gets the
-// tracker's view and how many A/D the plates have not shown yet, and says which key to press now: the hint's current key.
-// After a W/S it waits the W/S gap; after an A/D, until the tracker has confirmed it from the plates. The press itself goes
-// through the game (the caller's business), so the tracker follows it like any press and a replan is simply picked up
-// (View.Plan changes). It never presses R and never presses while an A/D is unconfirmed. It stops by itself when the lock
+// tracker's summary and current key (no copies of its keys and history) and how many A/D the plates have not shown yet,
+// and says which key to press now: the hint's current key. After a W/S it waits the W/S gap; after an A/D, until the
+// tracker has confirmed it from the plates. The press itself goes through the game (the caller's business), so the
+// tracker follows it like any press and a replan is simply picked up (Plan changes). It never presses R and never presses while an A/D is unconfirmed. It stops by itself when the lock
 // is open, when there is no hint (NoSafePath / BadState), when an A/D stays unconfirmed for the timeout, and after the
 // replan limit of hint replans in a row (the model and the game disagree). New in 2.1.1: no key before the time HoldUntil
 // gave (the controller: LPH::AutoStartMs after the minigame opened), whatever armed or started it.
@@ -12,7 +12,7 @@
 enum ELPH_AutoState
 {
 	Off,
-	Armed, // F3 (or the auto-pick setting) came before the tracker exists: Step starts it when the view is there
+	Armed, // F3 (or the auto-pick setting) came before the tracker exists: Step starts it when the tracker is there
 	Running
 }
 
@@ -125,27 +125,29 @@ class ULPH_AutoSolve : UObject
 		return State;
 	}
 
-	// View: the tracker's view (bHasView false while there is no tracker); Pending: the tracker's Pending(); NowMs:
-	// LPH::NowMs(). True: press OutKey now (W, S, A or D). False: nothing to press; OutStop is then not None when it has
-	// just stopped itself (the reason), and None when it merely waits (or is off). OutStop is always set; OutKey only
+	// Mark: the tracker's Summary(); bHasKey and Current: its CurrentKey() (the hint's current key, when there is one);
+	// bHasView false while there is no tracker (Mark and Current mean nothing then); Pending: the tracker's Pending();
+	// NowMs: LPH::NowMs(). True: press OutKey now (W, S, A or D). False: nothing to press; OutStop is then not None when it
+	// has just stopped itself (the reason), and None when it merely waits (or is off). OutStop is always set; OutKey only
 	// when it says to press.
-	bool Step(const FLPH_TrackerView& View, bool bHasView, int Pending, int64 NowMs, ELPH_Key& OutKey, ELPH_AutoStop& OutStop)
+	bool Step(const FLPH_TrackerSummary& Mark, bool bHasKey, ELPH_Key Current, bool bHasView, int Pending, int64 NowMs,
+		ELPH_Key& OutKey, ELPH_AutoStop& OutStop)
 	{
 		OutStop = ELPH_AutoStop::None;
 		if (State == ELPH_AutoState::Off || !bHasView)
 			return false;
 		State = ELPH_AutoState::Running;
 
-		if (View.Status == ELPH_Status::Solved)
+		if (Mark.Status == ELPH_Status::Solved)
 			return Halt(ELPH_AutoStop::Solved, OutStop);
-		if (View.Status != ELPH_Status::Ok)
+		if (Mark.Status != ELPH_Status::Ok)
 		{
-			if (View.Status == ELPH_Status::NoSafePath)
+			if (Mark.Status == ELPH_Status::NoSafePath)
 				return Halt(ELPH_AutoStop::NoSafePath, OutStop);
 			return Halt(ELPH_AutoStop::BadState, OutStop);
 		}
 
-		if (!bPlanSeen || View.Plan != LastPlan)
+		if (!bPlanSeen || Mark.Plan != LastPlan)
 		{
 			if (bPlanSeen)
 			{
@@ -155,7 +157,7 @@ class ULPH_AutoSolve : UObject
 					return Halt(ELPH_AutoStop::Replans, OutStop);
 			}
 			bPlanSeen = true;
-			LastPlan = View.Plan;
+			LastPlan = Mark.Plan;
 		}
 
 		if (Pending > 0)
@@ -179,9 +181,9 @@ class ULPH_AutoSolve : UObject
 
 		if (NowMs < NextAtMs || NowMs < HeldUntilMs)
 			return false;
-		if (View.Index < 0 || View.Index >= View.Keys.Num())
+		if (!bHasKey)
 			return false;
-		ELPH_Key Key = View.Keys[View.Index];
+		ELPH_Key Key = Current;
 		if (LPH::IsMove(Key))
 		{
 			bAdWaiting = true;

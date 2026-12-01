@@ -366,22 +366,26 @@ class ULPH_Controller : UObject
 	// The key the autosolver wants pressed now (step_auto of 1.x), once per frame after Tick. True: the glue sends OutKey
 	// at once with Broadcast, and the handler reports it during that call with OwnKey - or, if it did not come, the glue
 	// calls OwnKeyMissed. The key counts as sent from here on. False: nothing to press now; never outside a minigame, so
-	// a closed minigame gets no key. A stop of its own (the lock open, a timeout, ...) happens here.
+	// a closed minigame gets no key. A stop of its own (the lock open, a timeout, ...) happens here. The autosolver gets
+	// the tracker's Summary and CurrentKey: no copy of its keys and history every frame (finding 4 of the review of 2.1.0).
 	bool TakeKey(int64 Now, ELPH_Key& OutKey)
 	{
 		if (Phase == ELPH_Phase::Off || Auto.GetState() == ELPH_AutoState::Off)
 			return false;
 		bool bHasView = Tracker != nullptr;
-		FLPH_TrackerView Seen;
+		FLPH_TrackerSummary Mark;
+		bool bHasKey = false;
+		ELPH_Key Current = ELPH_Key::W;
 		int Pending = 0;
 		if (bHasView)
 		{
-			Seen = Tracker.View();
+			Mark = Tracker.Summary();
+			bHasKey = Tracker.CurrentKey(Current);
 			Pending = Tracker.Pending();
 		}
 		ELPH_Key Key = ELPH_Key::W;
 		ELPH_AutoStop Stop = ELPH_AutoStop::None;
-		bool bPress = Auto.Step(Seen, bHasView, Pending, Now, Key, Stop);
+		bool bPress = Auto.Step(Mark, bHasKey, Current, bHasView, Pending, Now, Key, Stop);
 		if (Stop != ELPH_AutoStop::None)
 			AutoStopped(Stop, Now);
 		if (!bPress)
