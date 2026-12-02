@@ -171,6 +171,7 @@ class ULPH_Controller : UObject
 	// Display: the hint's model and its Sig; the model is built again only when the Sig changes.
 	private FString HintSig;
 	private FLPH_HintModel HintModel;
+	private int HintKeysRestMs = 0; // the keys' time of the last auto-pick counter beyond whole seconds (HintSigOf)
 	private int LoggedPlan = 0; // the tracker's Plan last written to the debug log
 
 	// Db: the lock database; InLog: the mod's log (nullptr: none). The texts are English until Configure.
@@ -834,8 +835,9 @@ class ULPH_Controller : UObject
 
 	// The hint's Sig: the session, the settings' version, the icon set, whether auto-pick's counter shows and the tracker's
 	// numbers. The auto-pick counter follows from these too: its text from the version, its seconds from the keys left
-	// (the keys change only with Plan) and, before its first key, from the whole seconds its hold has left (so that the
-	// counter goes down once a second while it waits).
+	// (the keys change only with Plan and Index) and, before its first key, from its hold: the seconds of the hold's rest
+	// and the keys' time beyond whole seconds (HintKeysRestMs, of the last model: the keys stand while it waits), which
+	// change exactly when the counter's number does (the re-review of 2.1.1, NF2).
 	private FString HintSigOf(const FLPH_TrackerSummary& Mark, int64 Now) const
 	{
 		int AutoOn = 0;
@@ -844,7 +846,7 @@ class ULPH_Controller : UObject
 		{
 			AutoOn = 1;
 			if (Values.bTimer)
-				Held = Math::IntegerDivisionTrunc(Auto.HeldLeftMs(Now) + 999, 1000);
+				Held = Math::IntegerDivisionTrunc(Auto.HeldLeftMs(Now) + HintKeysRestMs + 999, 1000);
 		}
 		FString Sig = f"hint|{Session}|{Version}|{Icons}|{AutoOn}|{Held}|";
 		Sig += f"{Mark.Plan}|{Mark.Index}|{Mark.HistoryNum}|{Mark.Pressed}|{Mark.Misses}";
@@ -861,6 +863,8 @@ class ULPH_Controller : UObject
 		{
 			HintModel.Counter = SolvingText(Seen, Now);
 			HintModel.bCounterAlways = true;
+			int KeysMs = LPH::EtaMs(Seen.Keys, Seen.Index, LPH::SolveEtaAdMs, LPH::SolveEtaWsMs);
+			HintKeysRestMs = KeysMs - Math::IntegerDivisionTrunc(KeysMs, 1000) * 1000;
 		}
 		HintSig = Sig;
 		ModelBuilds++;
@@ -936,6 +940,7 @@ class ULPH_Controller : UObject
 		ResetAtMs = 0;
 		HintSig = "";
 		HintModel = FLPH_HintModel();
+		HintKeysRestMs = 0;
 		LoggedPlan = 0;
 	}
 

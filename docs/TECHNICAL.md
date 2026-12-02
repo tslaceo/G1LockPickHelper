@@ -235,7 +235,7 @@ The player reads the autosolver as "auto-pick"; the code and the log keep "autos
 - While it runs the counter's place shows the seconds it still needs (the "Countdown" row): each A/D counts 400 ms and
   each W/S 70 ms (measured in game over 760 presses: an A/D takes 370-420 ms until the next press, a W/S 60-70 ms),
   rounded up. A replan recounts it. Before the first key it counts the rest of the wait until 2000 ms too, and the hint is
-  drawn again each whole second of that wait, so the counter goes down from the moment it shows.
+  drawn again the moment that number changes, so the counter goes down from the moment it shows.
 - Two resets of the player within 500 ms start it like F3, when it is off ("Double reset"); a reset while it runs only
   stops it.
 - F3 outside the minigame arms the session that opens within 5 s (with "Always auto-pick": skips it); F3 again in that
@@ -253,11 +253,11 @@ visible plates do not fit, no lock).
 session's message, the hint (or the tracker's "no safe path" / "can't read"; nothing once the lock is open), "waiting
 for the lock", "Thinking…" (these two not in the first 300 ms of a minigame), nothing. F4 off hides all but the note.
 Its `Sig` is a string that changes exactly when the picture has to: session, settings version, icon set, whether
-auto-pick's counter shows (and, before its first key, the whole seconds it still waits), the tracker's plan, index,
-history length, pressed and misses. The glue asks `DisplaySig` every frame (no copies) and `Display` only when it
-changed, so the model, which copies the tracker's keys and history, is built once per change. `TakeKey` gives the
-autosolver the tracker's `Summary()` and `CurrentKey()` every frame, no copies either. Every time the controller reads
-is the caller's `LPH::NowMs()`, so the tests keep their own clock.
+auto-pick's counter shows (and, before its first key, when its number changes), the tracker's plan, index, history
+length, pressed and misses. The glue asks `DisplaySig` every frame (no copies) and `Display` only when it changed, so
+the model, which copies the tracker's keys and history, is built once per change. `TakeKey` gives the autosolver the
+tracker's `Summary()` and `CurrentKey()` every frame, no copies either. Every time the controller reads is the caller's
+`LPH::NowMs()`, so the tests keep their own clock.
 
 ## Settings, language, icons
 
