@@ -1767,7 +1767,7 @@ void LPHTests_ControllerStart(ULPH_TestRun T, ULPH_LockDb Db, ULPH_Solver Three,
 	T.EqualStr(LPHTests_CtlPlan(Rig.Shown), "SS" + LPHTests_Plan(Three, Shifted, 0),
 		"an A between the first two readings: no start, R plans from the tracker's first holes (as 2.1.0)");
 
-	T.Begin("Controller 51 visible plates that do not fit the lock: no verdict before AutoStartMs, so plates that come right in time give the hint");
+	T.Begin("Controller 51 visible plates that do not fit the lock: no verdict before AutoStartMs and AutoStartFrames, so plates that come right in time give the hint");
 	Rig = LPHTests_CtlRig(T, Db, LPHTests_CtlLines());
 	Rig.Open(n"LPHTest_Three", 0.0, Three, Start);
 	Rig.Game.Visible = 4; // a plate of the last lock still at this one
@@ -1784,6 +1784,33 @@ void LPHTests_ControllerStart(ULPH_TestRun T, ULPH_LockDb Db, ULPH_Solver Three,
 	T.EqualStr(LPHTests_CtlKind(Rig.Shown), "hidden", "plates that never fit: nothing before AutoStartMs");
 	Rig.Run(300);
 	T.EqualStr(LPHTests_CtlKind(Rig.Shown), "message: " + En.BadState, "Can't read the lock after it");
+	// The re-review of 2.1.1 (NF1): 2.1.0's time for the verdict was 2000 ms and 30 frames; a loading freeze moves the
+	// clock, not the frames.
+	Rig = LPHTests_CtlRig(T, Db, LPHTests_CtlLines());
+	Rig.Open(n"LPHTest_Three", 0.0, Three, Start);
+	Rig.Game.Visible = 4;
+	Rig.FrameMs = 1000;
+	for (int i = 0; i < 5; i++)
+		Rig.Frame();
+	T.True(Rig.Now >= LPH::AutoStartMs, "(the clock is past AutoStartMs)");
+	T.EqualStr(LPHTests_CtlKind(Rig.Shown), "hidden", "long frames: no verdict before AutoStartFrames");
+	Rig.FrameMs = 10;
+	Rig.Game.Visible = 3;
+	Rig.Run(200);
+	T.EqualStr(LPHTests_CtlKind(Rig.Shown), "hint", "long frames: the hint once the plates fit");
+	T.True(!Rig.Saw(En.BadState), "long frames: never Can't read the lock");
+	Rig = LPHTests_CtlRig(T, Db, LPHTests_CtlLines());
+	Rig.Open(n"LPHTest_Three", 0.0, Three, Start);
+	Rig.Game.Visible = 4;
+	Rig.FrameMs = 1000;
+	for (int i = 0; i < 5; i++)
+		Rig.Frame();
+	Rig.FrameMs = 10;
+	for (int i = 5; i < LPH::AutoStartFrames - 1; i++)
+		Rig.Frame();
+	T.EqualStr(LPHTests_CtlKind(Rig.Shown), "hidden", "plates that never fit, long frames: nothing in the frames before AutoStartFrames");
+	Rig.Run(200);
+	T.EqualStr(LPHTests_CtlKind(Rig.Shown), "message: " + En.BadState, "Can't read the lock after them");
 }
 
 // 2.1.1: the hint does not wait for the game any more, auto-pick does (AutoStartMs); a game that takes keys late.
@@ -1879,6 +1906,37 @@ void LPHTests_ControllerHold(ULPH_TestRun T, ULPH_LockDb Db, ULPH_Solver Three, 
 	T.EqualStr(LPHTests_CtlAuto(Rig), "armed", "(the double reset at 200 ms, no tracker yet: armed)");
 	Rig.RunUntilOpen(20000);
 	LPHTests_CtlHeld(T, Rig, OpenedAt, Plan, "a double reset before the tracker");
+
+	// The re-review of 2.1.1 (NF2): the counter drew a new number at the whole seconds of the wait, up to a second late.
+	T.Begin("Controller 53 while auto-pick waits for its first move, its counter shows the seconds left in every frame (the keys' time and the wait)");
+	int KeysMs = LPH::EtaMs(LPHTests_KeyList(Plan), 0, LPH::SolveEtaAdMs, LPH::SolveEtaWsMs);
+	T.True(KeysMs - Math::IntegerDivisionTrunc(KeysMs, 1000) * 1000 != 0, f"(the keys' time is no whole number of seconds: {KeysMs} ms)");
+	Rig = LPHTests_CtlRig(T, Db, LPHTests_CtlAlways());
+	OpenedAt = Rig.Now;
+	Rig.Open(n"LPHTest_Three", 0.0, Three, Start);
+	int Checked = 0;
+	int Late = 0;
+	FString FirstLate;
+	for (int Guard = 0; Guard < 1000 && Rig.FirstOwnMs < 0; Guard++)
+	{
+		Rig.Frame();
+		if (Rig.FirstOwnMs >= 0 || LPHTests_CtlAutoKind(Rig.Shown) != "auto-pick hint")
+			continue;
+		int Wait = 0;
+		if (OpenedAt + LPH::AutoStartMs > Rig.Now)
+			Wait = int(OpenedAt + LPH::AutoStartMs - Rig.Now);
+		int Want = Math::Max(Math::IntegerDivisionTrunc(KeysMs + Wait + 999, 1000), 1);
+		int Seconds = LPHTests_SolvingSeconds(Rig.Shown.Hint.Counter, En);
+		Checked++;
+		if (Seconds != Want)
+		{
+			Late++;
+			if (FirstLate.IsEmpty())
+				FirstLate = f"{Seconds} s at +{Rig.Now - OpenedAt} ms, want {Want} s";
+		}
+	}
+	T.True(Checked > 150, f"(checked {Checked} frames)");
+	T.EqualInt(Late, 0, "frames with another number than the seconds left (" + FirstLate + ")");
 }
 
 // The checks of an auto-pick that ran from the minigame's opening at OpenedAt: its first key not before AutoStartMs, every
