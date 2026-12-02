@@ -288,6 +288,15 @@ class ULPH_Tracker : UObject
 		return true;
 	}
 
+	// The time the hint's keys from the current one on take at AdMs an A/D and WsMs a W/S (LPH::EtaMs over Keys from
+	// Index, without copying them): 0 with no hint or the lock open. Auto-pick's counter shows it every frame.
+	int EtaMs(int AdMs, int WsMs) const
+	{
+		if (bDone || Status != ELPH_Status::Ok)
+			return 0;
+		return LPH::EtaMs(Keys, Index, AdMs, WsMs);
+	}
+
 	// The last plate (0 for a lock without plates).
 	int LastPlate() const
 	{

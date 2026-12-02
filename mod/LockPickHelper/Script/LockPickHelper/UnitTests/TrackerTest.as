@@ -1,6 +1,7 @@
 // Tracker.as: the 30 cases of tests/tracker_test.lua of 1.2.0 (cases 01 to 30, in the order of that file, with the cursor
 // 0-based and Observe given -1 as the highlight, as 1.x had no highlight), then the cases of the highlight that 2.0 added
-// (31 to 38) and of Summary (39); then 2.1.1's lock start apart from the tracker's first holes (40) and CurrentKey (41).
+// (31 to 38) and of Summary (39); then 2.1.1's lock start apart from the tracker's first holes (40), CurrentKey (41) and
+// EtaMs (42).
 
 // The fake minigame: applies presses the way the game does (W/S clamp, a strained move changes nothing).
 class ULPH_FakeGame : UObject
@@ -776,6 +777,30 @@ void LPHTests_TrackerStart(ULPH_TestRun T, ULPH_Solver Free3)
 	ULPH_Tracker Bare = Cast<ULPH_Tracker>(NewObject(T, ULPH_Tracker::StaticClass()));
 	Bare.Init(nullptr, Start, Start, true, LPH::GraceMs);
 	T.EqualStr(LPHTests_CurrentText(Bare), "none", "no solver: none");
+
+	// 42
+	T.Begin("Tracker 42 EtaMs is LPH::EtaMs over View's keys from Index");
+	Tr = LPHTests_NewTracker(T, Free3, Start, true);
+	T.EqualInt(Tr.EtaMs(400, 70), LPHTests_ViewEtaMs(Tr.View()), "a new tracker");
+	T.EqualInt(Tr.EtaMs(400, 70), LPH::EtaMs(Tr.View().Keys, 0, 400, 70), "(the whole plan)");
+	T.True(Tr.EtaMs(400, 70) > 0, "(some time)");
+	V = Tr.View();
+	Tr.Key(V.Keys[V.Index], 10);
+	T.EqualInt(Tr.EtaMs(400, 70), LPHTests_ViewEtaMs(Tr.View()), "after the hinted key");
+	Tr.Key(LPHTests_WrongKey(Tr), 20);
+	T.EqualInt(Tr.EtaMs(400, 70), LPHTests_ViewEtaMs(Tr.View()), "after a miss");
+	Tr.Key(ELPH_Key::R, 30);
+	T.EqualInt(Tr.EtaMs(400, 70), LPHTests_ViewEtaMs(Tr.View()), "after R");
+	Tr.Observe(LPHTests_Holes3(4, 4, 4), -1, 100);
+	T.EqualInt(Tr.EtaMs(400, 70), 0, "the lock open: 0");
+	T.EqualInt(Stuck.EtaMs(400, 70), 0, "no hint (BadState): 0");
+	T.EqualInt(Bare.EtaMs(400, 70), 0, "no solver: 0");
+}
+
+// LPH::EtaMs over a view's keys from its Index, at 400 ms an A/D and 70 ms a W/S.
+int LPHTests_ViewEtaMs(const FLPH_TrackerView& V)
+{
+	return LPH::EtaMs(V.Keys, V.Index, 400, 70);
 }
 
 // The tracker's CurrentKey as a letter ("none" when it has none).

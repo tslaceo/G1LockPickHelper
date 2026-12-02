@@ -171,7 +171,6 @@ class ULPH_Controller : UObject
 	// Display: the hint's model and its Sig; the model is built again only when the Sig changes.
 	private FString HintSig;
 	private FLPH_HintModel HintModel;
-	private int HintKeysRestMs = 0; // the keys' time of the last auto-pick counter beyond whole seconds (HintSigOf)
 	private int LoggedPlan = 0; // the tracker's Plan last written to the debug log
 
 	// Db: the lock database; InLog: the mod's log (nullptr: none). The texts are English until Configure.
@@ -834,21 +833,20 @@ class ULPH_Controller : UObject
 	}
 
 	// The hint's Sig: the session, the settings' version, the icon set, whether auto-pick's counter shows and the tracker's
-	// numbers. The auto-pick counter follows from these too: its text from the version, its seconds from the keys left
-	// (the keys change only with Plan and Index) and, before its first key, from its hold: the seconds of the hold's rest
-	// and the keys' time beyond whole seconds (HintKeysRestMs, of the last model: the keys stand while it waits), which
-	// change exactly when the counter's number does (the re-review of 2.1.1, NF2).
+	// numbers; with the timer, also the number the counter shows (SolvingSeconds), so that the hint is drawn again exactly
+	// when it changes, also while auto-pick waits for its first key (the re-review of 2.1.1, NF2, and its check: the
+	// whole seconds of the wait drew it up to a second late, a remainder kept from the last model could skip a number).
 	private FString HintSigOf(const FLPH_TrackerSummary& Mark, int64 Now) const
 	{
 		int AutoOn = 0;
-		int Held = 0;
+		int Seconds = 0;
 		if (AutoShown())
 		{
 			AutoOn = 1;
 			if (Values.bTimer)
-				Held = Math::IntegerDivisionTrunc(Auto.HeldLeftMs(Now) + HintKeysRestMs + 999, 1000);
+				Seconds = SolvingSeconds(Now);
 		}
-		FString Sig = f"hint|{Session}|{Version}|{Icons}|{AutoOn}|{Held}|";
+		FString Sig = f"hint|{Session}|{Version}|{Icons}|{AutoOn}|{Seconds}|";
 		Sig += f"{Mark.Plan}|{Mark.Index}|{Mark.HistoryNum}|{Mark.Pressed}|{Mark.Misses}";
 		return Sig;
 	}
@@ -861,10 +859,8 @@ class ULPH_Controller : UObject
 		HintModel = ModelOf(Seen);
 		if (AutoShown())
 		{
-			HintModel.Counter = SolvingText(Seen, Now);
+			HintModel.Counter = SolvingText(Now);
 			HintModel.bCounterAlways = true;
-			int KeysMs = LPH::EtaMs(Seen.Keys, Seen.Index, LPH::SolveEtaAdMs, LPH::SolveEtaWsMs);
-			HintKeysRestMs = KeysMs - Math::IntegerDivisionTrunc(KeysMs, 1000) * 1000;
 		}
 		HintSig = Sig;
 		ModelBuilds++;
@@ -879,15 +875,21 @@ class ULPH_Controller : UObject
 		}
 	}
 
-	// "Auto-picking..." and, with the timer, about the seconds the keys left take: each A/D SolveEtaAdMs, each W/S
-	// SolveEtaWsMs, and before the first key the rest of its hold (AutoStartMs), rounded up, at least 1.
-	private FString SolvingText(const FLPH_TrackerView& Seen, int64 Now) const
+	// "Auto-picking..." and, with the timer, about the seconds it still needs (SolvingSeconds).
+	private FString SolvingText(int64 Now) const
 	{
 		if (!Values.bTimer)
 			return Texts.Solving;
-		int Ms = LPH::EtaMs(Seen.Keys, Seen.Index, LPH::SolveEtaAdMs, LPH::SolveEtaWsMs) + Auto.HeldLeftMs(Now);
-		int Seconds = Math::Max(Math::IntegerDivisionTrunc(Ms + 999, 1000), 1);
-		return LPH::Fill(Texts.SolvingTime, f"{Seconds}");
+		return LPH::Fill(Texts.SolvingTime, f"{SolvingSeconds(Now)}");
+	}
+
+	// The seconds auto-pick still needs: each A/D of the hint's keys left SolveEtaAdMs, each W/S SolveEtaWsMs (the tracker
+	// sums them without a copy), and before the first key the rest of its hold (AutoStartMs), rounded up, at least 1.
+	// Only with a tracker.
+	private int SolvingSeconds(int64 Now) const
+	{
+		int Ms = Tracker.EtaMs(LPH::SolveEtaAdMs, LPH::SolveEtaWsMs) + Auto.HeldLeftMs(Now);
+		return Math::Max(Math::IntegerDivisionTrunc(Ms + 999, 1000), 1);
 	}
 
 	// model_of of 1.x: the tape or the lines of the settings.
@@ -940,7 +942,6 @@ class ULPH_Controller : UObject
 		ResetAtMs = 0;
 		HintSig = "";
 		HintModel = FLPH_HintModel();
-		HintKeysRestMs = 0;
 		LoggedPlan = 0;
 	}
 
