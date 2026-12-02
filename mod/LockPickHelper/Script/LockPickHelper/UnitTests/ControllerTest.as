@@ -1911,8 +1911,24 @@ void LPHTests_ControllerHold(ULPH_TestRun T, ULPH_LockDb Db, ULPH_Solver Three, 
 	T.Begin("Controller 53 while auto-pick waits for its first move, its counter shows the seconds left in every frame (the keys' time and the wait)");
 	int KeysMs = LPH::EtaMs(LPHTests_KeyList(Plan), 0, LPH::SolveEtaAdMs, LPH::SolveEtaWsMs);
 	T.True(KeysMs - Math::IntegerDivisionTrunc(KeysMs, 1000) * 1000 != 0, f"(the keys' time is no whole number of seconds: {KeysMs} ms)");
-	Rig = LPHTests_CtlRig(T, Db, LPHTests_CtlAlways());
-	OpenedAt = Rig.Now;
+	LPHTests_CtlCounterFrames(T, Db, Three, Start, KeysMs, 10, "frames of 10 ms");
+
+	// The NF check of 2.1.1: the number must also turn between the hint's first frame and the next one. The keys take
+	// KeysMs (2140), so with the wait the number turns at 140 ms; with frames of 65 ms the hint shows at 130 ms (the second
+	// reading) and the next frame is at 195 ms.
+	T.Begin("Controller 54 the counter's number turns right after the hint appears too (frames of 65 ms, the number turns between the first two)");
+	T.EqualInt(KeysMs, 2140, "(the keys' time the frames are chosen for)");
+	LPHTests_CtlCounterFrames(T, Db, Three, Start, KeysMs, 65, "frames of 65 ms");
+}
+
+// Auto-pick always on the three-plate lock with frames of FrameMs: in every frame from the hint's first until auto-pick's
+// first key the counter must show the seconds left, the keys' time (KeysMs) and the rest of the wait, rounded up.
+void LPHTests_CtlCounterFrames(ULPH_TestRun T, ULPH_LockDb Db, ULPH_Solver Three, const TArray<int>& Start, int KeysMs, int FrameMs, FString What)
+{
+	FLPH_Texts En = LPH::TextsEn();
+	ULPH_CtlRig Rig = LPHTests_CtlRig(T, Db, LPHTests_CtlAlways());
+	Rig.FrameMs = FrameMs;
+	int64 OpenedAt = Rig.Now;
 	Rig.Open(n"LPHTest_Three", 0.0, Three, Start);
 	int Checked = 0;
 	int Late = 0;
@@ -1935,8 +1951,9 @@ void LPHTests_ControllerHold(ULPH_TestRun T, ULPH_LockDb Db, ULPH_Solver Three, 
 				FirstLate = f"{Seconds} s at +{Rig.Now - OpenedAt} ms, want {Want} s";
 		}
 	}
-	T.True(Checked > 150, f"(checked {Checked} frames)");
-	T.EqualInt(Late, 0, "frames with another number than the seconds left (" + FirstLate + ")");
+	int Least = Math::IntegerDivisionTrunc(1500, FrameMs);
+	T.True(Checked >= Least, What + f": (checked {Checked} frames)");
+	T.EqualInt(Late, 0, What + ": frames with another number than the seconds left (" + FirstLate + ")");
 }
 
 // The checks of an auto-pick that ran from the minigame's opening at OpenedAt: its first key not before AutoStartMs, every
