@@ -675,8 +675,8 @@ class ULPH_Controller : UObject
 
 	// A reading from the moment the lock is known (tick of 1.x). Only two equal settled readings in a row count. The first
 	// such pair that shows the lock's plates is its start (KeepStart), even while the solver prepares. Once the solver is
-	// ready, a pair in Ready starts the tracker (or, from AutoStartMs on, ends the session's hint when the visible plates
-	// do not fit the lock); in Track it goes to the tracker.
+	// ready, a pair in Ready starts the tracker (or, from AutoStartMs and AutoStartFrames on, ends the session's hint when
+	// the visible plates do not fit the lock); in Track it goes to the tracker.
 	private void TakeReading(const FLPH_Reading& Reading, int64 Now)
 	{
 		bool bFits = Reading.Visible == Plates && Reading.Holes.Num() == Plates;
@@ -696,9 +696,10 @@ class ULPH_Controller : UObject
 		{
 			if (!bFits)
 			{
-				// Not before AutoStartMs, the verdict's time in 2.1.0 (the review of 2.1.1, M2): the game sets its pool of
-				// plates up for each lock, and the first frames of that were measured on one 7-plate chest only.
-				if (Now - OpenedMs < LPH::AutoStartMs)
+				// Not before AutoStartMs and AutoStartFrames, the verdict's time in 2.1.0 (the review of 2.1.1, M2 and NF1):
+				// the game sets its pool of plates up for each lock, the first frames of that were measured on one 7-plate
+				// chest only, and a loading freeze moves the clock, not the frames.
+				if (Now - OpenedMs < LPH::AutoStartMs || Frames < LPH::AutoStartFrames)
 					return;
 				FString LockText = LockName.ToString();
 				LogLine(f"lock {LockText}: {Reading.Visible} visible plates, database has {Plates}");

@@ -87,8 +87,8 @@ second), and the reading is not settled. A lock with fewer than 7 plates does no
 100,000 units away from the lock, still "visible". So `LPH::ReadingOf` (`Plates.as`, a pure function over `FLPH_Piece`s) counts a plate
 as shown when it is not hidden and stands within 200 units, on every axis, of plate 0; the controller compares that
 count with the database's plate count and shows "Can't read the lock" when they differ (a lock changed by another mod),
-not before 2000 ms after the minigame opened: the game sets its pool of plates up for each lock, and how soon that is
-done was measured on one 7-plate chest only.
+not before 2000 ms and 30 frames after the minigame opened: the game sets its pool of plates up for each lock, and how
+soon that is done was measured on one 7-plate chest only.
 The plates are read once per 50 ms, and only while the controller wants it.
 
 **The cursor.** The selected plate's material has the vector parameter `HighlightColor`: (0.65, 0.70, 1.0) on the selected
